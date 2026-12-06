@@ -1,0 +1,16 @@
+[Unit]
+Description=noodle scheduling loop for Trace-Fleet/tracefleet (fleet-check, pr-sampler on Claude)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/tracefleet
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+Environment=TZ=America/New_York
+Environment=NOODLE_TODOS_FILE=/dev/null
+ExecStart=/usr/bin/mise exec -C %h/code/tracefleet -- noodle start
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
