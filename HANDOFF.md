@@ -10,6 +10,11 @@ PoC target: a 90-second nested trace replay (chief-of-staff → worker) submitte
 ## Standing Rules
 - Git is the only source of truth. No Neon, Mem0, external memory stores, or old-project connectors.
 - Verification-first. Nothing ships without evidence.
+- Every correction becomes an automated regression test before the PR closes.
+  1. Catch it: a test that fails on the broken behavior.
+  2. Fix the cause.
+  3. Commit that test with the fix. It passes after and fails before.
+  Example: `563697e` (`fix(alias-sync): exit 2 when the live file cannot be read`) adds the missing `--live` case to `apps/alias-sync/test/cli.test.js`. A doc-only or untestable fix uses the `no-regression-test` label instead of a test file.
 - Hard isolation from any personal lane.
 - Only act on Ryan's explicit yes in chat.
 - Follow Tan's method: marketplace installs first, then skills, then bots defined by reverse-interview (Dr Eggbot pattern).

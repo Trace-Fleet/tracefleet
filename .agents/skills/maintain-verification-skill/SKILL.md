@@ -9,3 +9,4 @@ description: Repair a project verification skill whose feature map or commands d
 3. Classify differences as product regression, intentional product change, environment drift, or verifier bug.
 4. Update only proven verifier drift. Do not rewrite expectations to make a product regression green.
 5. Re-run affected features plus one untouched control feature.
+6. A product regression gets a test that fails before the fix and passes after it. Do not drop that test to go green.
