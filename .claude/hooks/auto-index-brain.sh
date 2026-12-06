@@ -1,15 +1,33 @@
 #!/bin/bash
 # auto-index-brain.sh — PostToolUse hook
-# Regenerates brain/index.md when brain/ files are added or removed.
+# Regenerates brain/index.md when Write, Edit, or MultiEdit touches brain/.
 # Emits bare wikilinks — no LLM-generated descriptions.
 
-# Consume hook input
-cat > /dev/null
+input=$(cat)
 
 set -euo pipefail
 
+: "${CLAUDE_PROJECT_DIR:?CLAUDE_PROJECT_DIR is required}"
 BRAIN_DIR="${CLAUDE_PROJECT_DIR}/brain"
 INDEX="${BRAIN_DIR}/index.md"
+
+# Matchers select the tool. The path lives in the hook payload, not the matcher.
+file_path=$(printf '%s' "$input" | node --input-type=module -e '
+let raw = "";
+for await (const chunk of process.stdin) raw += chunk;
+try {
+  const value = JSON.parse(raw)?.tool_input?.file_path;
+  if (typeof value === "string") process.stdout.write(value);
+} catch {
+  /* ignore payloads that are not hook JSON */
+}
+')
+
+case "$file_path" in
+  brain | brain/* | ./brain | ./brain/*) ;;
+  "$BRAIN_DIR" | "$BRAIN_DIR"/*) ;;
+  *) exit 0 ;;
+esac
 
 [ -d "$BRAIN_DIR" ] || exit 0
 [ -f "$INDEX" ] || exit 0

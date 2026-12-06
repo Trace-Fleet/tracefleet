@@ -6,7 +6,7 @@
   "engines": { "node": ">=26.14.0" },
   "scripts": {
     "check": "pnpm -r run check",
-    "test": "pnpm -r run test",
+    "test": "pnpm -r run test && bash .claude/hooks/auto-index-brain.test.sh",
     "smoke": "pnpm --filter @tracefleet/telemetry run smoke"
   }
 }
