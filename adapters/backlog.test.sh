@@ -1,0 +1,57 @@
+#!/bin/sh
+# Behavior checks for backlog-add and backlog-edit. Uses a temp todos file.
+set -eu
+ROOT=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
+ADD="$ROOT/adapters/backlog-add"
+SYNC="$ROOT/adapters/backlog-sync"
+fail=0
+
+pass() { echo "PASS $1"; }
+fail_step() { echo "FAIL $1" >&2; fail=1; }
+
+section_of() {
+  # $1 file, $2 id
+  NOODLE_TODOS_FILE="$1" "$SYNC" | grep "\"id\":\"$2\"," | sed -n 's/.*"section":"\([^"]*\)".*/\1/p'
+}
+
+line_no() {
+  grep -n "$2" "$1" | head -n1 | cut -d: -f1
+}
+
+f=$(mktemp)
+cat > "$f" <<'EOF'
+# Todos
+
+<!-- next-id: 3 -->
+
+## Inbox
+1. [ ] first
+
+## Later
+2. [ ] second
+EOF
+
+printf '%s' '{"title":"new inbox","section":"Inbox"}' | NOODLE_TODOS_FILE="$f" "$ADD" >/dev/null
+if [ "$(section_of "$f" 3)" = "Inbox" ]; then pass section; else fail_step section; fi
+inbox_at=$(line_no "$f" '^3\. \[ \] new inbox$')
+later_at=$(line_no "$f" '^## Later$')
+if [ -n "$inbox_at" ] && [ -n "$later_at" ] && [ "$inbox_at" -lt "$later_at" ]; then
+  pass placement
+else
+  fail_step placement
+fi
+
+printf '%s' '{"title":"parked","section":"Someday"}' | NOODLE_TODOS_FILE="$f" "$ADD" >/dev/null
+if [ "$(section_of "$f" 4)" = "Someday" ] && [ "$(grep -c '^## Someday$' "$f")" -eq 1 ]; then
+  pass create-heading
+else
+  fail_step create-heading
+fi
+if [ "$(section_of "$f" 1)" = "Inbox" ] && [ "$(section_of "$f" 2)" = "Later" ]; then
+  pass neighbors
+else
+  fail_step neighbors
+fi
+
+rm -f "$f"
+exit "$fail"

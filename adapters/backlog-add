@@ -26,10 +26,51 @@ if [ -z "$next_id" ]; then
   next_id=$((max_id + 1))
 fi
 
-if ! grep -q "^##[[:space:]]\+$section$" "$TODOS_FILE"; then
-  printf '\n## %s\n' "$section" >> "$TODOS_FILE"
-fi
-printf '%s. [ ] %s\n' "$next_id" "$title" >> "$TODOS_FILE"
+item=$(printf '%s. [ ] %s' "$next_id" "$title")
+tmp="$TODOS_FILE.tmp"
+SECTION="$section" ITEM="$item" awk '
+  BEGIN {
+    section = ENVIRON["SECTION"]
+    item = ENVIRON["ITEM"]
+    inserted = 0
+    blanks = ""
+    in_section = 0
+  }
+  function flush_blanks() {
+    if (blanks != "") { printf "%s", blanks; blanks = "" }
+  }
+  function emit_item() {
+    if (!inserted) { print item; inserted = 1 }
+    flush_blanks()
+  }
+  /^##[[:space:]]/ {
+    if (in_section) emit_item()
+    else flush_blanks()
+    h = $0
+    sub(/^##[[:space:]]+/, "", h)
+    in_section = (h == section)
+    print
+    next
+  }
+  /^[[:space:]]*$/ {
+    blanks = blanks $0 "\n"
+    next
+  }
+  {
+    flush_blanks()
+    print
+  }
+  END {
+    if (in_section) emit_item()
+    else flush_blanks()
+    if (!inserted) {
+      print ""
+      print "## " section
+      print item
+    }
+  }
+' "$TODOS_FILE" > "$tmp"
+mv "$tmp" "$TODOS_FILE"
 
 next_next=$((next_id + 1))
 if grep -q 'next-id:' "$TODOS_FILE"; then
