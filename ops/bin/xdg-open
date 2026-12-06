@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+policy() {
+  cat <<'EOF'
+## Browser policy for noodle
+
+`ops/bin/xdg-open` records one marker per origin under `${XDG_RUNTIME_DIR:-/tmp}/tracefleet-browser`, guarded by `flock` on that directory. The origin is `scheme://host:port`: scheme and host are lowercased, userinfo, path, query, and fragment are dropped, and a missing port is 80 for http or 443 for https. The marker file's name is that origin with `/` written as `%2F`, and the file contains the origin. `TRACEFLEET_BROWSER_STATE_DIR` overrides the directory. The first open of an origin execs the real `xdg-open` (the first `xdg-open` on `PATH` other than this script, otherwise `/usr/bin/xdg-open`) with the original arguments and no added flags. On il00k that program is `omarchy-launch-browser`, which hands the URL to the already-running Google Chrome (default profile, `~/.config/google-chrome`) as a tab in the existing window. A later open of the same origin prints `origin already open in a tab, not opening another` to stderr and exits 0. A different origin opens one new tab. Non-http(s) arguments pass through unchanged on every call.
+
+Limits:
+
+- Without Chrome remote debugging, a repeat open of the same site only prevents a duplicate tab. It can't navigate the existing tab to a different page.
+- Closing the tab does not clear the marker. The stand-in will not open that origin again until you delete the marker file, or until the state directory is removed (logout when it is under `XDG_RUNTIME_DIR`, reboot when it fell back to `/tmp`).
+- The marker is written before the real `xdg-open` runs. If that exec fails, a retry is skipped until the marker file is deleted.
+- If Chrome isn't running, the first open starts Chrome, which can mean a new window. This script never passes a new-window flag.
+- Only programs whose `PATH` puts `ops/bin` first are covered. The noodle unit does that. Other apps' links are unaffected.
+- Noodle only opens the dashboard root (`http://localhost:3000`), so the navigation limit doesn't matter for it today.
+- The unit sets no `DISPLAY` or `WAYLAND_DISPLAY`. The user manager must already have the graphical session environment imported. Omarchy's uwsm does that.
+EOF
+}
+
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+  policy
+  exit 0
+fi
+
+self=$(readlink -f -- "$0")
+
+exec_real() {
+  local rest="$PATH" dir cand resolved
+  while [[ -n "$rest" ]]; do
+    dir=${rest%%:*}
+    if [[ "$rest" == *:* ]]; then
+      rest=${rest#*:}
+    else
+      rest=
+    fi
+    [[ -n "$dir" ]] || continue
+    cand="${dir%/}/xdg-open"
+    [[ -x "$cand" && ! -d "$cand" ]] || continue
+    resolved=$(readlink -f -- "$cand") || continue
+    if [[ "$resolved" != "$self" ]]; then
+      exec "$cand" "$@"
+    fi
+  done
+  if [[ -x /usr/bin/xdg-open && ! -d /usr/bin/xdg-open ]]; then
+    resolved=$(readlink -f -- /usr/bin/xdg-open) || true
+    if [[ -n "$resolved" && "$resolved" != "$self" ]]; then
+      exec /usr/bin/xdg-open "$@"
+    fi
+  fi
+  printf 'xdg-open: real opener not found\n' >&2
+  exit 127
+}
+
+is_http() {
+  case "$1" in
+    [Hh][Tt][Tt][Pp]://*|[Hh][Tt][Tt][Pp][Ss]://*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+origin_of() {
+  local url="$1" scheme rest authority host port
+  scheme=${url%%://*}
+  scheme=${scheme,,}
+  rest=${url#*://}
+  authority=${rest%%/*}
+  authority=${authority%%\?*}
+  authority=${authority%%#*}
+  if [[ "$authority" == *@* ]]; then
+    authority=${authority##*@}
+  fi
+  if [[ "$authority" == \[* ]]; then
+    host=${authority%%]*}]
+    port=${authority#"$host"}
+    port=${port#:}
+  elif [[ "$authority" == *:* ]]; then
+    host=${authority%%:*}
+    port=${authority#*:}
+  else
+    host=$authority
+    port=
+  fi
+  host=${host,,}
+  if [[ -z "$port" ]]; then
+    case "$scheme" in
+      http) port=80 ;;
+      https) port=443 ;;
+    esac
+  fi
+  if [[ -z "$host" || -z "$port" ]]; then
+    return 1
+  fi
+  printf '%s://%s:%s' "$scheme" "$host" "$port"
+}
+
+if [[ $# -eq 0 ]] || ! is_http "$1"; then
+  exec_real "$@"
+fi
+
+origin=$(origin_of "$1") || exec_real "$@"
+
+state=${TRACEFLEET_BROWSER_STATE_DIR:-${XDG_RUNTIME_DIR:-/tmp}/tracefleet-browser}
+mkdir -p -- "$state"
+exec 9<"$state"
+flock 9
+marker="${state}/${origin//\//%2F}"
+if [[ -e "$marker" ]]; then
+  printf 'origin already open in a tab, not opening another\n' >&2
+  exit 0
+fi
+printf '%s\n' "$origin" >"$marker"
+flock -u 9
+exec 9<&-
+exec_real "$@"
