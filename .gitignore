@@ -163,3 +163,6 @@ vite.config.ts.timestamp-*
 # potetos-for-everyone:begin
 .potetos/
 # potetos-for-everyone:end
+
+# Noodle runtime state
+.noodle/
