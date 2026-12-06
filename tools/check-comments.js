@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const ROOTS = ["apps", "packages", "tools", "adapters", ".claude/hooks", "ops"];
 const COMMENT_FIX =
@@ -46,144 +47,469 @@ function messageFor(body, lineNo) {
   return COMMENT_FIX;
 }
 
-function readHeredoc(line, i) {
-  let j = i + 2;
-  if (line[j] === "-") j += 1;
-  while (j < line.length && /\s/.test(line[j])) j += 1;
-  if (j >= line.length) return null;
-  if (line[j] === "'" || line[j] === '"') {
-    const quote = line[j];
-    const end = line.indexOf(quote, j + 1);
-    if (end < 0) return null;
-    return { word: line.slice(j + 1, end), end: end + 1 };
+const EXPR_WORDS = new Set([
+  "return", "case", "throw", "else", "do", "typeof", "void", "delete",
+  "yield", "await", "in", "of", "instanceof", "new",
+]);
+
+function bump(state, count) {
+  for (let n = 0; n < count; n += 1) {
+    if (state.text[state.i + n] === "\n") state.line += 1;
   }
-  const match = /^[A-Za-z0-9_]+/.exec(line.slice(j));
+  state.i += count;
+}
+
+function readHeredocWord(text, i) {
+  let j = i + 2;
+  if (text[j] === "-") j += 1;
+  while (j < text.length && /[ \t]/.test(text[j])) j += 1;
+  if (j >= text.length || text[j] === "\n") return null;
+  if (text[j] === "'" || text[j] === '"') {
+    const quote = text[j];
+    const end = text.indexOf(quote, j + 1);
+    if (end < 0) return null;
+    return { word: text.slice(j + 1, end), end: end + 1 };
+  }
+  const match = /^[A-Za-z0-9_]+/.exec(text.slice(j));
   if (!match) return null;
   return { word: match[0], end: j + match[0].length };
 }
 
-function shellComments(text) {
-  const lines = text.split("\n");
-  const found = [];
-  let quote = null;
-  let heredoc = null;
-  for (let li = 0; li < lines.length; li += 1) {
-    const line = lines[li];
-    if (heredoc && quote === null) {
-      if (line.trim() === heredoc) heredoc = null;
-      continue;
-    }
-    let i = 0;
-    let commentAt = -1;
-    while (i < line.length) {
-      const ch = line[i];
-      if (quote === "'") {
-        if (ch === "'") quote = null;
-        i += 1;
-        continue;
-      }
-      if (quote === '"') {
-        if (ch === "\\") {
-          i += 2;
-          continue;
-        }
-        if (ch === '"') quote = null;
-        i += 1;
-        continue;
-      }
-      if (ch === "'" || ch === '"') {
-        quote = ch;
-        i += 1;
-        continue;
-      }
-      if (ch === "\\") {
-        i += 2;
-        continue;
-      }
-      if (ch === "<" && line[i + 1] === "<") {
-        const marker = readHeredoc(line, i);
-        if (marker) {
-          heredoc = marker.word;
-          i = marker.end;
-          continue;
-        }
-      }
-      if (ch === "$" && line[i + 1] === "{") {
-        i += 2;
-        let depth = 1;
-        while (i < line.length && depth > 0) {
-          if (line[i] === "{") depth += 1;
-          else if (line[i] === "}") depth -= 1;
-          i += 1;
-        }
-        continue;
-      }
-      if (ch === "$") {
-        i += 2;
-        continue;
-      }
-      if (ch === "#") {
-        commentAt = i;
-        break;
-      }
-      i += 1;
-    }
-    if (commentAt >= 0) found.push({ line: li + 1, body: line.slice(commentAt + 1), raw: line });
-  }
-  return found;
+function atWordStart(text, i) {
+  if (i === 0) return true;
+  return /[\s;|&()<>]/.test(text[i - 1]);
 }
 
-function jsComments(text) {
-  const found = [];
-  let i = 0;
-  let line = 1;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === "\n") {
-      line += 1;
-      i += 1;
+function pushComment(state, start, bodyStart, bodyEnd) {
+  const body = state.text.slice(bodyStart, bodyEnd);
+  state.comments.push({ line: start, body, raw: body });
+}
+
+function skipParam(state) {
+  let depth = 1;
+  let quote = null;
+  state.i += 1;
+  while (state.i < state.text.length && depth > 0) {
+    const ch = state.text[state.i];
+    if (ch === "\n") state.line += 1;
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+      state.i += 1;
       continue;
     }
-    if (ch === "'" || ch === '"' || ch === "`") {
-      const quote = ch;
-      i += 1;
-      while (i < text.length) {
-        if (text[i] === "\n") line += 1;
-        if (text[i] === "\\") {
-          i += 2;
-          continue;
-        }
-        if (text[i] === quote) {
-          i += 1;
-          break;
-        }
-        i += 1;
+    if (quote === '"') {
+      if (ch === "\\") {
+        bump(state, 2);
+        continue;
       }
+      if (ch === '"') quote = null;
+      state.i += 1;
       continue;
     }
-    if (ch === "/" && text[i + 1] === "/") {
-      const start = line;
-      i += 2;
-      const bodyStart = i;
-      while (i < text.length && text[i] !== "\n") i += 1;
-      found.push({ line: start, body: text.slice(bodyStart, i), raw: text.slice(bodyStart, i) });
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      state.i += 1;
       continue;
     }
-    if (ch === "/" && text[i + 1] === "*") {
-      const start = line;
-      i += 2;
-      const bodyStart = i;
-      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) {
-        if (text[i] === "\n") line += 1;
-        i += 1;
-      }
-      found.push({ line: start, body: text.slice(bodyStart, i), raw: text.slice(bodyStart, i) });
-      if (text[i] === "*") i += 2;
-      continue;
-    }
-    i += 1;
+    if (ch === "{") depth += 1;
+    else if (ch === "}") depth -= 1;
+    state.i += 1;
   }
-  return found;
+}
+
+function scanAnsi(state) {
+  state.i += 2;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    if (ch === "\n") state.line += 1;
+    if (ch === "'") {
+      state.i += 1;
+      return;
+    }
+    state.i += 1;
+  }
+}
+
+function scanSquote(state) {
+  state.i += 1;
+  while (state.i < state.text.length && state.text[state.i] !== "'") {
+    if (state.text[state.i] === "\n") state.line += 1;
+    state.i += 1;
+  }
+  if (state.i < state.text.length) state.i += 1;
+}
+
+function scanArith(state) {
+  let depth = 0;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "\n") {
+      state.line += 1;
+      state.i += 1;
+      continue;
+    }
+    if (ch === "$" && state.text[state.i + 1] === "(") {
+      state.i += 2;
+      if (state.text[state.i] === "(") {
+        state.i += 1;
+        scanArith(state);
+      } else {
+        scanShellRegion(state, ")");
+      }
+      continue;
+    }
+    if (ch === "(") {
+      depth += 1;
+      state.i += 1;
+      continue;
+    }
+    if (ch === ")") {
+      if (depth > 0) {
+        depth -= 1;
+        state.i += 1;
+        continue;
+      }
+      if (state.text[state.i + 1] === ")") state.i += 2;
+      else state.i += 1;
+      return;
+    }
+    if (ch === "'" || ch === '"') {
+      if (ch === "'") scanSquote(state);
+      else scanDquote(state);
+      continue;
+    }
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    state.i += 1;
+  }
+}
+
+function scanDquote(state) {
+  state.i += 1;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "\n") {
+      state.line += 1;
+      state.i += 1;
+      continue;
+    }
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    if (ch === '"') {
+      state.i += 1;
+      return;
+    }
+    if (ch === "`") {
+      state.i += 1;
+      scanShellRegion(state, "`");
+      continue;
+    }
+    if (ch === "$") {
+      scanDollar(state, true);
+      continue;
+    }
+    state.i += 1;
+  }
+}
+
+function scanDollar(state, inDouble) {
+  const next = state.text[state.i + 1];
+  if (next === "(") {
+    state.i += 2;
+    if (state.text[state.i] === "(") {
+      state.i += 1;
+      scanArith(state);
+    } else {
+      scanShellRegion(state, ")");
+    }
+    return;
+  }
+  if (next === "{") {
+    state.i += 1;
+    skipParam(state);
+    return;
+  }
+  if (!inDouble && next === "'") {
+    scanAnsi(state);
+    return;
+  }
+  state.i += next ? 2 : 1;
+}
+
+function consumeHeredocBodies(state, words) {
+  for (const word of words) {
+    while (state.i < state.text.length) {
+      const nl = state.text.indexOf("\n", state.i);
+      const row = state.text.slice(state.i, nl < 0 ? state.text.length : nl);
+      state.line += 1;
+      state.i = nl < 0 ? state.text.length : nl + 1;
+      if (row.trim() === word) break;
+    }
+  }
+}
+
+function scanShellRegion(state, closer) {
+  const pending = [];
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "\n") {
+      state.line += 1;
+      state.i += 1;
+      if (pending.length) {
+        const words = pending.splice(0, pending.length);
+        consumeHeredocBodies(state, words);
+      }
+      continue;
+    }
+    if (closer === ")" && ch === ")") {
+      state.i += 1;
+      return;
+    }
+    if (closer === "`" && ch === "`" && state.text[state.i - 1] !== "\\") {
+      state.i += 1;
+      return;
+    }
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    if (ch === "'") {
+      scanSquote(state);
+      continue;
+    }
+    if (ch === '"') {
+      scanDquote(state);
+      continue;
+    }
+    if (ch === "`" && closer !== "`") {
+      state.i += 1;
+      scanShellRegion(state, "`");
+      continue;
+    }
+    if (ch === "$") {
+      scanDollar(state, false);
+      continue;
+    }
+    if (ch === "<" && state.text[state.i + 1] === "<") {
+      const marker = readHeredocWord(state.text, state.i);
+      if (marker) {
+        pending.push(marker.word);
+        state.i = marker.end;
+        continue;
+      }
+    }
+    if (ch === "#" && atWordStart(state.text, state.i)) {
+      const start = state.line;
+      const bodyStart = state.i + 1;
+      state.i += 1;
+      while (state.i < state.text.length && state.text[state.i] !== "\n") state.i += 1;
+      pushComment(state, start, bodyStart, state.i);
+      continue;
+    }
+    state.i += 1;
+  }
+}
+
+export function shellComments(text) {
+  const state = { text, i: 0, line: 1, comments: [] };
+  scanShellRegion(state, null);
+  return state.comments;
+}
+
+function consumeJsString(state, quote) {
+  state.i += 1;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "\n") state.line += 1;
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    if (ch === quote) {
+      state.i += 1;
+      return;
+    }
+    state.i += 1;
+  }
+}
+
+function consumeJsLineComment(state) {
+  const start = state.line;
+  const bodyStart = state.i + 2;
+  state.i += 2;
+  while (state.i < state.text.length && state.text[state.i] !== "\n") state.i += 1;
+  pushComment(state, start, bodyStart, state.i);
+}
+
+function consumeJsBlockComment(state) {
+  const start = state.line;
+  const bodyStart = state.i + 2;
+  state.i += 2;
+  while (state.i < state.text.length && !(state.text[state.i] === "*" && state.text[state.i + 1] === "/")) {
+    if (state.text[state.i] === "\n") state.line += 1;
+    state.i += 1;
+  }
+  pushComment(state, start, bodyStart, state.i);
+  if (state.text[state.i] === "*") state.i += 2;
+}
+
+function consumeRegex(state) {
+  state.i += 1;
+  let cls = false;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "\n") state.line += 1;
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    if (!cls && ch === "[") {
+      cls = true;
+      state.i += 1;
+      if (state.text[state.i] === "]") state.i += 1;
+      continue;
+    }
+    if (cls && ch === "]") {
+      cls = false;
+      state.i += 1;
+      continue;
+    }
+    if (!cls && ch === "/") {
+      state.i += 1;
+      while (/[a-z]/i.test(state.text[state.i] || "")) state.i += 1;
+      return;
+    }
+    state.i += 1;
+  }
+}
+
+function consumeTemplate(state) {
+  state.i += 1;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    if (ch === "`") {
+      state.i += 1;
+      return;
+    }
+    if (ch === "$" && state.text[state.i + 1] === "{") {
+      state.i += 2;
+      scanJsCode(state, true);
+      continue;
+    }
+    if (ch === "\n") state.line += 1;
+    state.i += 1;
+  }
+}
+
+function scanJsCode(state, stopOnBrace) {
+  let braces = 0;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "\n" || ch === " " || ch === "\t" || ch === "\r" || ch === "\f") {
+      if (ch === "\n") state.line += 1;
+      state.i += 1;
+      continue;
+    }
+    if (stopOnBrace && ch === "}" && braces === 0) {
+      state.i += 1;
+      return;
+    }
+    if (ch === "/" && state.text[state.i + 1] === "/") {
+      consumeJsLineComment(state);
+      state.canRegex = true;
+      continue;
+    }
+    if (ch === "/" && state.text[state.i + 1] === "*") {
+      consumeJsBlockComment(state);
+      continue;
+    }
+    if (ch === "/" && state.canRegex) {
+      consumeRegex(state);
+      state.canRegex = false;
+      continue;
+    }
+    if (ch === "/") {
+      state.i += 1;
+      state.canRegex = true;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      consumeJsString(state, ch);
+      state.canRegex = false;
+      continue;
+    }
+    if (ch === "`") {
+      consumeTemplate(state);
+      state.canRegex = false;
+      continue;
+    }
+    if (ch === "." && /[0-9]/.test(state.text[state.i + 1] || "") && state.canRegex) {
+      state.i += 1;
+      while (/[0-9]/.test(state.text[state.i] || "")) state.i += 1;
+      state.canRegex = false;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      state.i += 1;
+      while (/[0-9a-fxoA-FXO._]/.test(state.text[state.i] || "")) state.i += 1;
+      state.canRegex = false;
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      const start = state.i;
+      state.i += 1;
+      while (/[A-Za-z0-9_$]/.test(state.text[state.i] || "")) state.i += 1;
+      state.canRegex = EXPR_WORDS.has(state.text.slice(start, state.i));
+      continue;
+    }
+    if (ch === "{") {
+      braces += 1;
+      state.i += 1;
+      state.canRegex = true;
+      continue;
+    }
+    if (ch === "}") {
+      if (braces > 0) braces -= 1;
+      state.i += 1;
+      state.canRegex = true;
+      continue;
+    }
+    if ("([,;:?~".includes(ch)) {
+      state.i += 1;
+      state.canRegex = true;
+      continue;
+    }
+    if (")".includes(ch) || "]".includes(ch)) {
+      state.i += 1;
+      state.canRegex = false;
+      continue;
+    }
+    if ("=<>!&|+-*%^".includes(ch)) {
+      state.i += 1;
+      state.canRegex = true;
+      continue;
+    }
+    state.i += 1;
+    state.canRegex = false;
+  }
+}
+
+export function jsComments(text) {
+  const state = { text, i: 0, line: 1, comments: [], canRegex: true };
+  scanJsCode(state, false);
+  return state.comments;
 }
 
 function languageOf(file, text) {
@@ -252,12 +578,22 @@ function collect(args) {
   return files;
 }
 
-const findings = [];
-for (const file of collect(process.argv.slice(2))) {
-  findings.push(...scanFile(file));
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
 }
-if (findings.length) {
-  console.error(findings.join("\n"));
-  process.exit(1);
+
+if (isDirectRun()) {
+  const findings = [];
+  const files = collect(process.argv.slice(2));
+  for (const file of files) findings.push(...scanFile(file));
+  if (findings.length) {
+    console.error(findings.join("\n"));
+    process.exit(1);
+  }
+  console.log(`PASS comment check (${files.length} files)`);
 }
-console.log(`PASS comment check (${collect(process.argv.slice(2)).length} files)`);
