@@ -2,7 +2,8 @@
 name: verify-alias-sync
 description: >-
   Drive the tracefleet alias-sync CLI (apps/alias-sync) the way a user does and capture evidence:
-  run its commands against a real rc file and the live shell's aliases, record stdout, stderr and exit codes.
+  run hello, list, and report-only diff against a real rc file and the live shell's aliases,
+  record stdout, stderr and exit codes, and prove rc files are not written.
   Use before claiming any alias-sync change works, and for PR evidence.
 ---
 
@@ -10,6 +11,7 @@ description: >-
 
 Surface: a CLI (`apps/alias-sync/src/cli.js`, bin `alias-sync`). No server, ports, seed data, or auth.
 Isolation: every run is a fresh process reading files; runs can be parallel. Never write to the user's real rc files.
+Contract: `apps/alias-sync/aliases.master` is the source of truth. `alias-sync diff` compares it only against live interactive bash aliases (intended target: il00k), prints missing/extra/changed, and exits 0 if in sync or 1 if there is drift.
 
 ## Launch
 From the repo root:
@@ -28,11 +30,15 @@ Run the real CLI, not the parser module:
 1. `node apps/alias-sync/src/cli.js hello` -> exit 0, stdout `hello from alias-sync`.
 2. `node apps/alias-sync/src/cli.js list apps/alias-sync/test/fixtures/sample.bashrc` -> exit 0, JSON with `cx`, `cy`, `ll`.
 3. Live aliases: `bash -ic 'alias' > "$EVID/live-aliases.txt"` then `node apps/alias-sync/src/cli.js list "$EVID/live-aliases.txt"`. The output must contain every alias name in the live list (cx and cy on Ryan's Omarchy box). On Omarchy the aliases are not in `~/.bashrc`; always capture them from a live interactive shell.
-4. Error path: `node apps/alias-sync/src/cli.js nope` -> exit 2, stderr starts with `usage: alias-sync`.
+4. Report-only diff (fixture): `node apps/alias-sync/src/cli.js diff --master "$ROOT/apps/alias-sync/aliases.master" --live "$EVID/live-aliases.txt"` -> exit 0 and stdout starts with `in sync` when the master list matches the captured live aliases.
+5. Report-only diff (live capture): `node apps/alias-sync/src/cli.js diff --master "$ROOT/apps/alias-sync/aliases.master"` -> exit 0 and stdout starts with `in sync`. This is the user-facing path (no `--live`).
+6. Error path: `node apps/alias-sync/src/cli.js nope` -> exit 2, stderr starts with `usage: alias-sync`.
+7. Read-only proof: sha256 of common rc files (`~/.bashrc`, `~/.bash_profile`, `~/.profile`, `~/.bash_aliases`, `~/.zshrc`, `~/.zprofile`, `~/.config/fish/config.fish`) before Drive must match after Drive, including after `diff`.
+8. Scratch break: copy `aliases.master`, change one alias, run `diff --master <scratch> --live "$EVID/live-aliases.txt"` -> exit 1 and a `changed` (or missing/extra) report. The rc checksums must still match.
 
 ## Evidence
 `scripts/prove.sh` runs Doctor + Drive and writes a transcript to `$EVID` (default `/tmp/verify-alias-sync/<UTC timestamp>/`): each command, its stdout, stderr and exit code, plus `summary.txt` with PASS/FAIL per step. Paste `summary.txt` and the commit SHA into the PR.
-Proof standards: exercise the CLI binary path, not internal functions; check the exit code and the output together; a step that was not run is FAIL, not PASS.
+Proof standards: exercise the CLI binary path, not internal functions; check the exit code and the output together; a step that was not run is FAIL, not PASS; rc checksums must be unchanged.
 
 ## Cleanup
 Nothing to tear down. Keep the evidence directory; do not delete it.

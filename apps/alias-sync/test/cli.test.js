@@ -1,10 +1,31 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { parseAliases } from "../src/aliases.js";
 
 const cli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 const fixture = fileURLToPath(new URL("./fixtures/sample.bashrc", import.meta.url));
+const masterFile = fileURLToPath(new URL("../aliases.master", import.meta.url));
+
+function sha256(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function writePair(masterText, liveText) {
+  const dir = mkdtempSync(join(tmpdir(), "alias-sync-"));
+  const master = join(dir, "aliases.master");
+  const live = join(dir, "live.aliases");
+  const rc = join(dir, ".bashrc");
+  writeFileSync(master, masterText);
+  writeFileSync(live, liveText);
+  writeFileSync(rc, "# leave this rc untouched\n");
+  return { dir, master, live, rc };
+}
 
 test("hello prints a greeting", () => {
   assert.equal(execFileSync("node", [cli, "hello"], { encoding: "utf8" }), "hello from alias-sync\n");
@@ -24,4 +45,63 @@ test("unknown command exits 2 with usage", () => {
   const r = spawnSync("node", [cli, "nope"], { encoding: "utf8" });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage: alias-sync/);
+});
+
+test("aliases.master parses the seeded Omarchy set", () => {
+  const aliases = parseAliases(readFileSync(masterFile, "utf8"));
+  assert.equal(Object.keys(aliases).length, 27);
+  assert.equal(aliases.cx, 'printf "\\033[2J\\033[3J\\033[H" && claude --permission-mode auto');
+  assert.equal(aliases.cy, "codex --approve-for-me");
+  assert.equal(aliases.ff, "fzf --preview 'bat --style=numbers --color=always {}'");
+});
+
+test("diff exits 0 when master and live match", () => {
+  const { master, live } = writePair("alias cx='claude'\n", "alias cx='claude'\n");
+  const r = spawnSync("node", [cli, "diff", "--master", master, "--live", live], { encoding: "utf8" });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, "in sync (1 aliases)\n");
+});
+
+test("diff exits 1 and reports missing, extra, and changed", () => {
+  const { master, live } = writePair(
+    "alias cx='claude'\nalias missing='echo gone'\n",
+    "alias cx='claude --fast'\nalias extra='echo bonus'\n",
+  );
+  const r = spawnSync("node", [cli, "diff", "--master", master, "--live", live], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /drift: 1 missing, 1 extra, 1 changed/);
+  assert.match(r.stdout, /missing \(in master, not live\):\n  missing/);
+  assert.match(r.stdout, /extra \(in live, not master\):\n  extra/);
+  assert.match(r.stdout, /changed:\n  cx\n    master: claude\n    live:   claude --fast/);
+});
+
+test("diff never writes rc files (checksum unchanged)", () => {
+  const { master, live, rc } = writePair("alias cx='claude'\n", "alias cx='claude'\n");
+  const before = sha256(rc);
+  const r = spawnSync("node", [cli, "diff", "--master", master, "--live", live], {
+    encoding: "utf8",
+    cwd: join(rc, ".."),
+  });
+  assert.equal(r.status, 0);
+  assert.equal(sha256(rc), before);
+  assert.equal(readFileSync(rc, "utf8"), "# leave this rc untouched\n");
+});
+
+test("diff still does not write rc files when it reports drift", () => {
+  const { master, live, rc } = writePair("alias cx='claude'\n", "alias cx='other'\n");
+  const before = sha256(rc);
+  const r = spawnSync("node", [cli, "diff", "--master", master, "--live", live], {
+    encoding: "utf8",
+    cwd: join(rc, ".."),
+  });
+  assert.equal(r.status, 1);
+  assert.equal(sha256(rc), before);
+});
+
+test("diff exits 2 when the master file is missing", () => {
+  const r = spawnSync("node", [cli, "diff", "--master", "/tmp/alias-sync-does-not-exist", "--live", fixture], {
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /cannot read master file/);
 });

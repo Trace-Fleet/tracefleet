@@ -6,6 +6,6 @@
   "bin": { "alias-sync": "./src/cli.js" },
   "scripts": {
     "test": "node --test test/",
-    "check": "node --check src/cli.js && node --test test/"
+    "check": "node --check src/cli.js && node --check src/diff.js && node --check src/aliases.js && node --test test/"
   }
 }
