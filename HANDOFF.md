@@ -22,6 +22,9 @@ PoC target: a 90-second nested trace replay (chief-of-staff → worker) submitte
 - Follow Tan's method: marketplace installs first, then skills, then bots defined by reverse-interview (Dr Eggbot pattern).
 - When creating or recommending bots: pull Lauren Tan's stack (pstack + potetos-for-everyone) and any of her published marketplace bots first. For anything missing, use the Dr Eggbot reverse-interview flow. Do not hand-write personas.
 
+## Circle Back
+- Lauren Tan's Dune framework. Parked as a post-Builders item: an architecture rewrite that organizes code around features and typed interfaces, run as a week-three experiment only after the replay layer is proven. Status: not started. Do not start it.
+
 ## Foundation Sequence (in order)
 1. mise + pnpm installed and verified.
 2. Aliases cx, cy, Grok confirmed working.
