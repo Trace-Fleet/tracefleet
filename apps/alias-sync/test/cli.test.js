@@ -120,6 +120,22 @@ test("diff still does not write rc files when it reports drift", () => {
   assert.equal(sha256(rc), before);
 });
 
+test("diff exits 2 when the live file is missing or unreadable", () => {
+  const missing = spawnSync("node", [cli, "diff", "--master", masterFile, "--live", "/tmp/alias-sync-live-does-not-exist"], {
+    encoding: "utf8",
+  });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /cannot read live file/);
+  assert.equal(missing.stdout, "");
+
+  const unreadable = spawnSync("node", [cli, "diff", "--master", masterFile, "--live", tmpdir()], {
+    encoding: "utf8",
+  });
+  assert.equal(unreadable.status, 2);
+  assert.match(unreadable.stderr, /cannot read live file/);
+  assert.equal(unreadable.stdout, "");
+});
+
 test("diff exits 2 when the master file is missing", () => {
   const r = spawnSync("node", [cli, "diff", "--master", "/tmp/alias-sync-does-not-exist", "--live", fixture], {
     encoding: "utf8",

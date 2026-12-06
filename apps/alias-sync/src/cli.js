@@ -33,7 +33,14 @@ function parseDiffArgs(argv) {
 }
 
 function readLive(livePath) {
-  if (livePath) return readFileSync(livePath, "utf8");
+  if (livePath) {
+    try {
+      return readFileSync(livePath, "utf8");
+    } catch {
+      console.error(`alias-sync: cannot read live file: ${livePath}`);
+      process.exit(2);
+    }
+  }
   const result = spawnSync("bash", ["-ic", "alias"], { encoding: "utf8" });
   if (result.error || result.status !== 0) {
     console.error("alias-sync: failed to capture live aliases from bash -ic 'alias'");
