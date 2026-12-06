@@ -69,5 +69,13 @@ else
   pass invalid-json
 fi
 
+printf '%s' '{"title":"a & b / c \\ d \"q\""}' | NOODLE_TODOS_FILE="$f" "$ROOT/adapters/backlog-edit" 2
+if grep -qF '2. [ ] a & b / c \ d "q"' "$f"; then pass literal; else fail_step literal; fi
+if grep -q '^1\. \[ \] Alpha$' "$f" && grep -q '^## Later$' "$f"; then
+  pass literal-neighbors
+else
+  fail_step literal-neighbors
+fi
+
 rm -f "$f"
 exit "$fail"
