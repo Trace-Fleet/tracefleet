@@ -16,6 +16,7 @@ test("list prints aliases from an rc file as JSON", () => {
     cx: "claude --permission-mode auto",
     cy: "codex --approve-for-me",
     ll: "ls",
+    ff: "fzf --preview 'bat --style=numbers {}'",
   });
 });
 
