@@ -62,6 +62,14 @@ test("an apostrophe in a comment does not swallow the next alias", () => {
   assert.equal(aliases.glued, "foo#bar");
 });
 
+test("a backslash at the end of a hash comment does not hide the next alias", () => {
+  const text = "# note \\\nalias cy='codex'\nalias cx='claude' # cont \\\nalias cz='kept'\n";
+  const aliases = parseAliases(text);
+  assert.equal(aliases.cy, "codex");
+  assert.equal(aliases.cx, "claude");
+  assert.equal(aliases.cz, "kept");
+});
+
 test("an unquoted backslash-newline continues the alias line", () => {
   const text = "alias cx=foo\\\nbar\nalias cy='codex'\nalias quoted='cla\\\nude'\n";
   const aliases = parseAliases(text);
