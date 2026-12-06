@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Drive alias-sync end to end and record evidence. Exit 0 only if every step passes.
+# shellcheck disable=SC2317 # step and check_* run by name
 set -u
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 CLI="$ROOT/apps/alias-sync/src/cli.js"
@@ -31,7 +32,36 @@ hash_rcs() {
     sha256sum "$p" >>"$out"
   done < <(rc_paths)
 }
-check_doctor() { grep -q "^v" "$EVID/doctor.out"; }
+run_doctor() {
+  local node_pin pnpm_pin node_ver pnpm_ver mise_out
+  node_pin=$(awk -F'"' '/^node = /{print $2; exit}' "$ROOT/mise.toml")
+  pnpm_pin=$(awk -F'"' '/^pnpm = /{print $2; exit}' "$ROOT/mise.toml")
+  [ -n "$node_pin" ] && [ -n "$pnpm_pin" ] || return 1
+  node_ver=$(node --version) || return 1
+  pnpm_ver=$(pnpm --version) || return 1
+  mise_out=$(mise ls --current) || return 1
+  printf 'node_pin %s\n' "$node_pin"
+  printf 'pnpm_pin %s\n' "$pnpm_pin"
+  printf 'node_version %s\n' "$node_ver"
+  printf 'pnpm_version %s\n' "$pnpm_ver"
+  printf '%s\n' "$mise_out"
+  git -C "$ROOT" status -sb || return 1
+  [ "$node_ver" = "v${node_pin}" ] || return 1
+  [ "$pnpm_ver" = "$pnpm_pin" ] || return 1
+  printf '%s\n' "$mise_out" | awk -v tool=node -v ver="$node_pin" '$1==tool && $2==ver {ok=1} END{exit !ok}' || return 1
+  printf '%s\n' "$mise_out" | awk -v tool=pnpm -v ver="$pnpm_pin" '$1==tool && $2==ver {ok=1} END{exit !ok}'
+}
+check_doctor() {
+  local out="$EVID/doctor.out" node_pin pnpm_pin
+  node_pin=$(awk -F'"' '/^node = /{print $2; exit}' "$ROOT/mise.toml")
+  pnpm_pin=$(awk -F'"' '/^pnpm = /{print $2; exit}' "$ROOT/mise.toml")
+  [ -n "$node_pin" ] && [ -n "$pnpm_pin" ] || return 1
+  grep -qxF "node_version v${node_pin}" "$out" || return 1
+  grep -qxF "pnpm_version ${pnpm_pin}" "$out" || return 1
+  awk -v tool=node -v ver="$node_pin" '$1==tool && $2==ver {ok=1} END{exit !ok}' "$out" || return 1
+  awk -v tool=pnpm -v ver="$pnpm_pin" '$1==tool && $2==ver {ok=1} END{exit !ok}' "$out" || return 1
+  grep -q '^## ' "$out"
+}
 check_hello() { [ "$(cat "$EVID/hello.out")" = "hello from alias-sync" ]; }
 check_fixture() { node -e 'const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(o.cx&&o.cy&&o.ll?0:1)' "$EVID/fixture.out"; }
 check_live() {
@@ -49,7 +79,7 @@ check_break_readonly() { cmp -s "$EVID/rcs.before" "$EVID/rcs.after-break"; }
 : >"$EVID/summary.txt"
 git -C "$ROOT" rev-parse HEAD >"$EVID/commit.txt"
 hash_rcs "$EVID/rcs.before"
-step doctor 0 node --version
+step doctor 0 run_doctor
 step hello 0 node "$CLI" hello
 step fixture 0 node "$CLI" list "$ROOT/apps/alias-sync/test/fixtures/sample.bashrc"
 bash -ic 'alias' >"$EVID/live-aliases.txt" 2>/dev/null
