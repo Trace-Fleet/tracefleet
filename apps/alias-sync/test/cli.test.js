@@ -47,6 +47,29 @@ test("unknown command exits 2 with usage", () => {
   assert.match(r.stderr, /usage: alias-sync/);
 });
 
+test("an apostrophe in a comment does not swallow the next alias", () => {
+  const text = [
+    "alias cx='claude' # it's fine",
+    "# it's a note",
+    "alias cy='codex'",
+    "alias hash='a # b'",
+    "alias glued=foo#bar",
+  ].join("\n");
+  const aliases = parseAliases(text);
+  assert.equal(aliases.cx, "claude");
+  assert.equal(aliases.cy, "codex");
+  assert.equal(aliases.hash, "a # b");
+  assert.equal(aliases.glued, "foo#bar");
+});
+
+test("an unquoted backslash-newline continues the alias line", () => {
+  const text = "alias cx=foo\\\nbar\nalias cy='codex'\nalias quoted='cla\\\nude'\n";
+  const aliases = parseAliases(text);
+  assert.equal(aliases.cx, "foobar");
+  assert.equal(aliases.cy, "codex");
+  assert.equal(aliases.quoted, "cla\\\nude");
+});
+
 test("double quotes drop a backslash only before bash special characters", () => {
   const text = [
     String.raw`alias color="\033[31m"`,

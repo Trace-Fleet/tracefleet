@@ -39,53 +39,62 @@ function unquoteWord(s) {
   return out;
 }
 
-function nextRecordEnd(text, from) {
+function readRecord(text, from) {
+  let out = "";
   let i = from;
   let quote = null;
   while (i < text.length) {
     const c = text[i];
     if (quote === "'") {
       if (c === "'") quote = null;
+      out += c;
       i++;
       continue;
     }
     if (quote === '"') {
       if (c === "\\" && i + 1 < text.length) {
+        out += c + text[i + 1];
         i += 2;
         continue;
       }
       if (c === '"') quote = null;
+      out += c;
       i++;
       continue;
     }
-    if (c === "'") {
-      quote = "'";
-      i++;
-      continue;
-    }
-    if (c === '"') {
-      quote = '"';
-      i++;
-      continue;
-    }
-    if (c === "\\" && i + 1 < text.length) {
+    if (c === "\\" && text[i + 1] === "\n") {
       i += 2;
       continue;
     }
-    if (c === "\n") return i;
+    if (c === "\\" && i + 1 < text.length) {
+      out += c + text[i + 1];
+      i += 2;
+      continue;
+    }
+    if (c === "#" && (out.length === 0 || /\s/.test(out[out.length - 1]))) {
+      const nl = text.indexOf("\n", i);
+      return { text: out, end: nl < 0 ? text.length : nl };
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+      out += c;
+      i++;
+      continue;
+    }
+    if (c === "\n") return { text: out, end: i };
+    out += c;
     i++;
   }
-  return i;
+  return { text: out, end: i };
 }
 
 export function parseAliases(text) {
   const aliases = {};
   let i = 0;
   while (i < text.length) {
-    const end = nextRecordEnd(text, i);
-    const record = text.slice(i, end);
-    i = end + 1;
-    const m = ALIAS_HEAD.exec(record);
+    const record = readRecord(text, i);
+    i = record.end + 1;
+    const m = ALIAS_HEAD.exec(record.text);
     if (!m) continue;
     const value = unquoteWord(m[2]);
     if (value !== null) aliases[m[1]] = value;
