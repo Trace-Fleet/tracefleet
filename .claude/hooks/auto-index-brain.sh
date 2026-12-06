@@ -62,8 +62,7 @@ dirs=$(echo "$disk" | grep '/' | sed 's|/.*||' | sort -u)
     for section in $dirs; do
         files=$(echo "$disk" | grep "^${section}\(/\|$\)" || true)
         [ -z "$files" ] && continue
-        # Capitalize first letter for header
-        header="$(echo "$section" | sed 's/./\U&/')"
+        header="${section^}"
         printf '\n## %s\n' "$header"
         echo "$files" | emit_files
     done
