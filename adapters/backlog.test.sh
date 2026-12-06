@@ -53,5 +53,21 @@ else
   fail_step neighbors
 fi
 
+printf '%s' '{"title":"say \"hi\" and a\\b","section":"Inbox"}' | NOODLE_TODOS_FILE="$f" "$ADD" >/dev/null
+if grep -qF 'say "hi" and a\b' "$f" && [ "$(section_of "$f" 5)" = "Inbox" ]; then
+  pass json-add
+else
+  fail_step json-add
+fi
+
+printf '%s' '{"title":"\u0041lpha"}' | NOODLE_TODOS_FILE="$f" "$ROOT/adapters/backlog-edit" 1
+if grep -q '^1\. \[ \] Alpha$' "$f"; then pass json-edit; else fail_step json-edit; fi
+
+if printf '%s' 'not-json' | NOODLE_TODOS_FILE="$f" "$ADD" >/dev/null 2>&1; then
+  fail_step invalid-json
+else
+  pass invalid-json
+fi
+
 rm -f "$f"
 exit "$fail"

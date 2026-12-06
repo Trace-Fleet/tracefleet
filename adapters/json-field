@@ -1,0 +1,29 @@
+#!/bin/sh
+# Print one string field from a JSON object on stdin.
+# Usage: json-field KEY
+# Absent or null prints nothing and exits 0. Invalid JSON or a non-string exits 1.
+set -eu
+key=${1:-}
+[ -n "$key" ] || { echo "key required" >&2; exit 1; }
+exec node --input-type=module -e '
+let raw = "";
+for await (const chunk of process.stdin) raw += chunk;
+let data;
+try {
+  data = JSON.parse(raw);
+} catch {
+  console.error("invalid JSON");
+  process.exit(1);
+}
+const key = process.argv[1];
+if (data === null || typeof data !== "object" || Array.isArray(data)) {
+  console.error("invalid JSON");
+  process.exit(1);
+}
+if (!Object.hasOwn(data, key) || data[key] == null) process.exit(0);
+if (typeof data[key] !== "string") {
+  console.error(key + " must be a string");
+  process.exit(1);
+}
+process.stdout.write(data[key]);
+' "$key"

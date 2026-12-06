@@ -13,9 +13,10 @@ mkdir -p "$(dirname "$TODOS_FILE")"
 INIT
 }
 
+here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 payload=$(cat)
-title=$(printf '%s' "$payload" | sed -n 's/.*"title"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-section=$(printf '%s' "$payload" | sed -n 's/.*"section"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+title=$(printf '%s' "$payload" | "$here/json-field" title) || exit 1
+section=$(printf '%s' "$payload" | "$here/json-field" section) || exit 1
 [ -n "$title" ] || { echo "title required" >&2; exit 1; }
 [ -n "$section" ] || section="Inbox"
 
