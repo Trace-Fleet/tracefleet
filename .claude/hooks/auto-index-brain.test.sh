@@ -40,6 +40,19 @@ else
   fail_step relative
 fi
 
+principles_links=$(grep -c '\[\[principles\]\]' "$tmp/brain/index.md" || true)
+if [ "$principles_links" -eq 1 ]; then pass once; else fail_step once; fi
+
+touch -d '2000-01-01 00:00:00' "$tmp/brain/index.md"
+before_index=$(cat "$tmp/brain/index.md")
+printf '%s' '{"tool_input":{"file_path":"brain/principles.md"}}' | run_hook
+after_mtime=$(stat -c %Y "$tmp/brain/index.md")
+if [ "$after_mtime" = "$(date -d '2000-01-01 00:00:00' +%s)" ] && [ "$(cat "$tmp/brain/index.md")" = "$before_index" ]; then
+  pass idempotent
+else
+  fail_step idempotent
+fi
+
 setup
 printf '%s' "{\"tool_input\":{\"file_path\":\"$tmp/brain/principles/child.md\"}}" | run_hook
 if grep -q '\[\[principles/child\]\]' "$tmp/brain/index.md"; then pass absolute; else fail_step absolute; fi

@@ -25,7 +25,3 @@
 - [[standing-rules/git-is-the-source-of-truth]]
 - [[standing-rules/verification-first]]
 
-## Other
-- [[principles]]
-- [[standing-rules]]
-

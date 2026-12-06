@@ -68,8 +68,12 @@ dirs=$(echo "$disk" | grep '/' | sed 's|/.*||' | sort -u)
         echo "$files" | emit_files
     done
 
-    # Standalone files (not in any subdirectory)
+    # Top-level notes whose name is also a directory belong to that section.
+    # Listing them again under Other makes the drift check fail forever.
     standalone=$(echo "$disk" | grep -v '/' || true)
+    if [ -n "$dirs" ] && [ -n "$standalone" ]; then
+        standalone=$(printf '%s\n' "$standalone" | grep -vxF -f <(printf '%s\n' "$dirs") || true)
+    fi
     if [ -n "$standalone" ]; then
         printf '\n## Other\n'
         echo "$standalone" | emit_files
