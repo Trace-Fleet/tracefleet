@@ -159,3 +159,7 @@ vite.config.ts.timestamp-*
 # tracefleet additions
 !.env.example
 .DS_Store
+
+# potetos-for-everyone:begin
+.potetos/
+# potetos-for-everyone:end
