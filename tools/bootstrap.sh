@@ -23,7 +23,7 @@ Run from the repo root. Repeating the script leaves the tree unchanged.
 Steps:
   mise      mise install, then mise trust if the config is not already trusted
   pnpm      pnpm install --frozen-lockfile
-  aliases   require cx, cy, and grok in apps/alias-sync/aliases.master, then
+  aliases   require cx and cy in apps/alias-sync/aliases.master, then
             alias-sync diff in report-only mode (never writes rc files)
   potetos   refresh potetos-for-everyone at v0.1.0; no-op when that copy is current
   brain     seed the three standing rules only when a file is missing or different
@@ -31,7 +31,7 @@ Steps:
             and pr-sampler (backlog scheduling stays disabled)
 
 --install-service  copy ops/systemd/noodle-tracefleet.service into
-                   ~/.config/systemd/user and daemon-reload when the unit changes
+                   ~/.config/systemd/user and daemon-reload
 --start            enable and start the user unit. Does not copy the unit unless
                    --install-service is also passed, and does not start it otherwise.
 EOF
@@ -76,7 +76,7 @@ step_pnpm() {
 
 step_aliases() {
   local master="apps/alias-sync/aliases.master" name missing=0
-  for name in cx cy grok; do
+  for name in cx cy; do
     if ! grep -q "^alias ${name}=" "$master"; then
       printf 'alias %s is not defined in %s\n' "$name" "$master" >&2
       missing=1
@@ -162,7 +162,14 @@ step_brain() {
   local changed=0 rel expected
   while IFS= read -r rel; do
     expected=$(mktemp)
-    git --no-pager show "${RULES_SEED}:${rel}" >"$expected"
+    if ! git --no-pager show "${RULES_SEED}:${rel}" >"$expected"; then
+      rm -f "$expected"
+      return 1
+    fi
+    if [[ ! -s "$expected" ]]; then
+      rm -f "$expected"
+      return 1
+    fi
     if [[ -f "$rel" ]] && cmp -s "$expected" "$rel"; then
       rm -f "$expected"
       continue
@@ -238,28 +245,20 @@ step_service() {
   fi
   local src="ops/systemd/noodle-tracefleet.service"
   local dest="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/noodle-tracefleet.service"
-  local copied=0
   if [[ "$INSTALL_SERVICE" -eq 1 ]]; then
-    if [[ -f "$dest" ]] && cmp -s "$src" "$dest"; then
-      copied=0
-    else
+    if [[ ! -f "$dest" ]] || ! cmp -s "$src" "$dest"; then
       mkdir -p "$(dirname "$dest")"
       cp "$src" "$dest"
-      copied=1
-      systemctl --user daemon-reload
     fi
+    systemctl --user daemon-reload || return 1
   elif [[ ! -f "$dest" ]]; then
     printf 'pass --install-service to copy the unit before --start\n' >&2
     return 1
   fi
   if [[ "$START_SERVICE" -eq 1 ]]; then
-    systemctl --user enable --now noodle-tracefleet.service
-    return 0
+    systemctl --user enable --now noodle-tracefleet.service || return 1
   fi
-  if [[ "$copied" -eq 1 ]]; then
-    return 0
-  fi
-  return 10
+  return 0
 }
 
 main() {
