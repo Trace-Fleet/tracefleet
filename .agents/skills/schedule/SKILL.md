@@ -3,6 +3,8 @@ name: schedule
 description: Noodle orders scheduler for tracefleet. Reads .noodle/mise.json and writes .noodle/orders-next.json from the todos.md backlog. Use when orders are empty, after backlog changes, or when /schedule is invoked.
 schedule: "When orders are empty, after backlog changes, or when session history suggests re-evaluation"
 ---
+> **Backlog scheduling is disabled for now (Ryan, 2026-12-06).** Do not create orders from `todos.md` or `.noodle/mise.json` backlog items. Only schedule standalone skills whose `schedule:` frontmatter is due (currently `fleet-check` and `pr-sampler`).
+
 
 # Schedule
 
