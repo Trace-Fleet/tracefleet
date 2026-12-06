@@ -1,0 +1,12 @@
+{
+  "name": "tracefleet",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": { "node": ">=26.14.0" },
+  "scripts": {
+    "check": "pnpm -r run check",
+    "test": "pnpm -r run test",
+    "smoke": "pnpm --filter @tracefleet/telemetry run smoke"
+  }
+}
