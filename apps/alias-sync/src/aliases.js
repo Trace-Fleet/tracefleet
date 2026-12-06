@@ -1,7 +1,8 @@
 // Parse `alias name=value` lines from shell rc text or `alias` output.
 // Values follow bash word quoting: '...', "...", \x escapes and bare text, concatenated
 // (bash prints a quote inside an alias as '\'' ).
-const ALIAS_HEAD = /^\s*alias\s+([^=\s]+)=(.*)$/;
+// Inside double quotes, bash removes a backslash only before $, `, ", \, or a newline.
+const ALIAS_HEAD = /^\s*alias\s+([^=\s]+)=(.*)$/s;
 
 function unquoteWord(s) {
   let out = "";
@@ -16,7 +17,14 @@ function unquoteWord(s) {
     } else if (ch === '"') {
       let j = i + 1;
       while (j < s.length && s[j] !== '"') {
-        if (s[j] === "\\" && j + 1 < s.length) j++;
+        if (s[j] === "\\" && j + 1 < s.length) {
+          const next = s[j + 1];
+          if (next === "$" || next === "`" || next === '"' || next === "\\" || next === "\n") {
+            if (next !== "\n") out += next;
+            j += 2;
+            continue;
+          }
+        }
         out += s[j];
         j++;
       }
@@ -35,10 +43,54 @@ function unquoteWord(s) {
   return out;
 }
 
+// Newlines inside quotes stay in the record so a backslash-newline can be removed.
+function nextRecordEnd(text, from) {
+  let i = from;
+  let quote = null;
+  while (i < text.length) {
+    const c = text[i];
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      i++;
+      continue;
+    }
+    if (quote === '"') {
+      if (c === "\\" && i + 1 < text.length) {
+        i += 2;
+        continue;
+      }
+      if (c === '"') quote = null;
+      i++;
+      continue;
+    }
+    if (c === "'") {
+      quote = "'";
+      i++;
+      continue;
+    }
+    if (c === '"') {
+      quote = '"';
+      i++;
+      continue;
+    }
+    if (c === "\\" && i + 1 < text.length) {
+      i += 2;
+      continue;
+    }
+    if (c === "\n") return i;
+    i++;
+  }
+  return i;
+}
+
 export function parseAliases(text) {
   const aliases = {};
-  for (const line of text.split("\n")) {
-    const m = ALIAS_HEAD.exec(line);
+  let i = 0;
+  while (i < text.length) {
+    const end = nextRecordEnd(text, i);
+    const record = text.slice(i, end);
+    i = end + 1;
+    const m = ALIAS_HEAD.exec(record);
     if (!m) continue;
     const value = unquoteWord(m[2]);
     if (value !== null) aliases[m[1]] = value;

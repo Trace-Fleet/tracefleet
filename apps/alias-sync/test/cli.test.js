@@ -47,6 +47,28 @@ test("unknown command exits 2 with usage", () => {
   assert.match(r.stderr, /usage: alias-sync/);
 });
 
+test("double quotes drop a backslash only before bash special characters", () => {
+  const text = [
+    String.raw`alias color="\033[31m"`,
+    String.raw`alias money="\$HOME"`,
+    String.raw`alias tick="\`id\`"`,
+    String.raw`alias say="quote \"hi\""`,
+    String.raw`alias path="a\\b"`,
+    String.raw`alias plain="\n \t"`,
+    'alias joined="foo\\\nbar"',
+    "alias ll=ls",
+  ].join("\n");
+  const aliases = parseAliases(text);
+  assert.equal(aliases.color, "\\033[31m");
+  assert.equal(aliases.money, "$HOME");
+  assert.equal(aliases.tick, "`id`");
+  assert.equal(aliases.say, 'quote "hi"');
+  assert.equal(aliases.path, "a\\b");
+  assert.equal(aliases.plain, "\\n \\t");
+  assert.equal(aliases.joined, "foobar");
+  assert.equal(aliases.ll, "ls");
+});
+
 test("aliases.master parses the seeded Omarchy set", () => {
   const aliases = parseAliases(readFileSync(masterFile, "utf8"));
   assert.equal(Object.keys(aliases).length, 27);
