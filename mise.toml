@@ -2,3 +2,6 @@
 "github:poteto/noodle" = "0.1.5"
 node = "26.14.0"
 pnpm = "12.26.0"
+
+[env]
+_.file = ".env"
