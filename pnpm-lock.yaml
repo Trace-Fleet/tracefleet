@@ -185,6 +185,8 @@ importers:
 
   .: {}
 
+  apps/alias-sync: {}
+
   packages/telemetry:
     dependencies:
       '@sentry/node':

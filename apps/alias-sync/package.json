@@ -1,0 +1,11 @@
+{
+  "name": "@tracefleet/alias-sync",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": { "alias-sync": "./src/cli.js" },
+  "scripts": {
+    "test": "node --test test/",
+    "check": "node --check src/cli.js && node --test test/"
+  }
+}
