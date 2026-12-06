@@ -19,6 +19,13 @@
 - [[principles/serialize-shared-state-mutations]]
 - [[principles/subtract-before-you-add]]
 
+## Standing-rules
+- [[standing-rules]]
+- [[standing-rules/act-only-on-ryans-explicit-yes]]
+- [[standing-rules/git-is-the-source-of-truth]]
+- [[standing-rules/verification-first]]
+
 ## Other
 - [[principles]]
+- [[standing-rules]]
 
