@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# PostToolUse indexing runs only when tool_input.file_path is under brain/.
 set -eu
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 HOOK="$ROOT/.claude/hooks/auto-index-brain.sh"

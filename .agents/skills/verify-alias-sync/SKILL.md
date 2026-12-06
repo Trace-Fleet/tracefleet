@@ -40,6 +40,7 @@ Run the real CLI, not the parser module:
 `scripts/prove.sh` runs Doctor + Drive and writes a transcript to `$EVID` (default `/tmp/verify-alias-sync/<UTC timestamp>/`): each command, its stdout, stderr and exit code, plus `summary.txt` with PASS/FAIL per step. Paste `summary.txt` and the commit SHA into the PR.
 Proof standards: exercise the CLI binary path, not internal functions; check the exit code and the output together; a step that was not run is FAIL, not PASS; rc checksums must be unchanged.
 A fix is done only when a regression test is committed with it: the test fails before the fix and passes after. `test/` and `scripts/prove.sh` are those permanent checks.
+A fix is not done if it adds an explanatory or workaround comment, leaves commented-out code, or leaves the old bad pattern in place. That bar is `no-comments`, `principle-subtract-before-you-add`, and `principle-encode-lessons-in-structure`.
 
 ## Cleanup
 Nothing to tear down. Keep the evidence directory; do not delete it.

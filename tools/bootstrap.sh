@@ -100,10 +100,6 @@ step_potetos() {
     local version
     version=$(mise exec -- node -e 'const fs=require("node:fs"); const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(m.package_version||"");' "$manifest")
     if [[ "$version" == "$POTETOS_PIN" ]]; then
-      if mise exec -- npx --yes "potetos-for-everyone@${POTETOS_PIN}" status >/dev/null 2>&1; then
-        return 10
-      fi
-      # Pinned install is present. update without --force refuses edited skills.
       return 10
     fi
   fi

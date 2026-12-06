@@ -1,7 +1,4 @@
 #!/bin/sh
-# Print one string field from a JSON object on stdin.
-# Usage: json-field KEY
-# Absent or null prints nothing and exits 0. Invalid JSON or a non-string exits 1.
 set -eu
 key=${1:-}
 [ -n "$key" ] || { echo "key required" >&2; exit 1; }

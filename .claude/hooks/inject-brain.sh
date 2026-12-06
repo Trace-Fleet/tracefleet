@@ -1,5 +1,4 @@
 #!/bin/bash
-# Inject brain index at session start so the agent knows what knowledge is available.
 
 BRAIN_INDEX="$CLAUDE_PROJECT_DIR/brain/index.md"
 

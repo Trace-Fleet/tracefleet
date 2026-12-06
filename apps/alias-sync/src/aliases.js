@@ -1,7 +1,3 @@
-// Parse `alias name=value` lines from shell rc text or `alias` output.
-// Values follow bash word quoting: '...', "...", \x escapes and bare text, concatenated
-// (bash prints a quote inside an alias as '\'' ).
-// Inside double quotes, bash removes a backslash only before $, `, ", \, or a newline.
 const ALIAS_HEAD = /^\s*alias\s+([^=\s]+)=(.*)$/s;
 
 function unquoteWord(s) {
@@ -43,7 +39,6 @@ function unquoteWord(s) {
   return out;
 }
 
-// Newlines inside quotes stay in the record so a backslash-newline can be removed.
 function nextRecordEnd(text, from) {
   let i = from;
   let quote = null;

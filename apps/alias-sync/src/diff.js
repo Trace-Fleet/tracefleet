@@ -1,4 +1,3 @@
-// Compare a repo master alias map against a live alias map. Report only.
 export function diffAliases(master, live) {
   const missing = [];
   const extra = [];

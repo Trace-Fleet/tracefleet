@@ -1,5 +1,4 @@
 #!/bin/sh
-# Behavior checks for backlog-add and backlog-edit. Uses a temp todos file.
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 ADD="$ROOT/adapters/backlog-add"
@@ -10,7 +9,6 @@ pass() { echo "PASS $1"; }
 fail_step() { echo "FAIL $1" >&2; fail=1; }
 
 section_of() {
-  # $1 file, $2 id
   NOODLE_TODOS_FILE="$1" "$SYNC" | grep "\"id\":\"$2\"," | sed -n 's/.*"section":"\([^"]*\)".*/\1/p'
 }
 
