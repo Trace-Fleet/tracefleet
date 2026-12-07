@@ -502,13 +502,19 @@ test("up --foreground stops when the processes exit", { timeout: 15000 }, async 
   const state = mkdtempSync(join(tmpdir(), "tracefleet-fg-"));
   const { env } = stageFakes({ TRACEFLEET_STATE_DIR: state });
   const child = spawn(script, ["up", "--foreground"], { env });
+  let stdout = "";
   let stderr = "";
+  child.stdout.on("data", (chunk) => {
+    stdout += chunk.toString();
+  });
   child.stderr.on("data", (chunk) => {
     stderr += chunk.toString();
   });
   try {
-    await waitFor(join(state, "run/grafana.pid"));
-    await waitFor(join(state, "run/tempo.pid"));
+    for (let i = 0; i < 50 && !stdout.includes("tracefleet-replay"); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.match(stdout, /tracefleet-replay/);
     const down = spawnSync(script, ["down"], { encoding: "utf8", env });
     assert.equal(down.status, 0, down.stderr);
     const code = await new Promise((resolve) => child.once("close", resolve));
