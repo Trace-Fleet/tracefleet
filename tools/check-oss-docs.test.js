@@ -24,8 +24,8 @@ test("README does not call the project a fork and names the replay commands", ()
 test("NOTICE separates prior art from copied code", () => {
   const text = read("NOTICE.md");
   assert.match(text, /Prior art \/ inspiration \(no code used\)/);
-  assert.match(text, /https:\/\/github\.com\/s3onghyun\/agent-otel-kit/);
-  assert.match(text, /https:\/\/github\.com\/briancaffey\/hermes-otel/);
+  assert.equal(text.includes("https://github.com/s3onghyun/agent-otel-kit"), true);
+  assert.equal(text.includes("https://github.com/briancaffey/hermes-otel"), true);
   assert.match(text, /fb115fe62993f5eaa8bc648ee5f37151c489d892/);
   assert.match(text, /ead500947cffdfc8307ec55fb150d9fbc720e781/);
   assert.match(text, /Copyright \(c\) 2026 Lauren Tan \(portions derived from pstack\)/);
@@ -54,6 +54,13 @@ test("community docs exist", () => {
   }
   const conduct = read("CODE_OF_CONDUCT.md");
   assert.match(conduct, /version 2\.1/);
-  assert.match(conduct, /https:\/\/github\.com\/Trace-Fleet\/tracefleet\/security\/advisories\/new/);
-  assert.equal(/@/.test(conduct.replace(/https?:\/\/\S+/g, "")), false);
+  assert.equal(
+    conduct.includes("https://github.com/Trace-Fleet/tracefleet/security/advisories/new"),
+    true,
+  );
+  const withoutUrls = conduct
+    .split(/\s+/)
+    .filter((word) => !word.startsWith("http://") && !word.startsWith("https://"))
+    .join(" ");
+  assert.equal(withoutUrls.includes("@"), false);
 });
