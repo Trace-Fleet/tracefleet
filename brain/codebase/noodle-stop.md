@@ -1,0 +1,7 @@
+# Noodle stop
+
+- Noodle 0.1.5 exits 0 when SIGTERM arrives between cycles. `Run` takes `ctx.Done()`, drains, and returns nil.
+- The same signal during a cycle is a hard failure. The cycle context is the signal context, so `exec.CommandContext` SIGKILLs the adapter's `sh -c`. The loop reports `build.brief` / `signal: killed` and exits 1. Exit 1 is not a clean shutdown.
+- `systemctl stop` then stores `Result=exit-code` and `ExecMainStatus=1`. `ExecStopPost` runs, and its `SERVICE_RESULT=success` check does not close the dashboard.
+- `ops/bin/noodle-tracefleet` is the unit main process. `KillMode=mixed` delivers SIGTERM only to that process. The wrapper appends a new `stop-all` and `drain` to `.noodle/control.ndjson` and waits. Noodle finishes the in-flight adapter, then exits 0. A repeated stop needs a new command id; noodle drops ids already present in `control-ack.ndjson`.
+- `TimeoutStopSec=90`. If that cycle does not return, systemd SIGKILLs the cgroup and the unit times out.

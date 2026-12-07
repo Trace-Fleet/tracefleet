@@ -2,6 +2,7 @@
 
 ## Codebase
 - [[codebase/grok-native-otel]]
+- [[codebase/noodle-stop]]
 
 ## Principles
 - [[principles]]
