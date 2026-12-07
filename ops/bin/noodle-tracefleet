@@ -38,6 +38,28 @@ fi
 runtime=$root/.noodle
 requested=0
 
+drop_stale_stops() {
+  control=$runtime/control.ndjson
+  [ -f "$control" ] || return 0
+  mkdir -p "$runtime"
+  touch "$runtime/control.lock"
+  tmp=$(mktemp)
+  {
+    flock 9
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        *tracefleet-stop-all-*|*tracefleet-drain-*)
+          ;;
+        *)
+          [ -n "$line" ] || continue
+          printf '%s\n' "$line" >> "$tmp"
+          ;;
+      esac
+    done < "$control"
+    mv "$tmp" "$control"
+  } 9>>"$runtime/control.lock"
+}
+
 request_stop() {
   if [ "$requested" -eq 1 ]; then
     return 0
@@ -55,6 +77,7 @@ request_stop() {
   } 9>>"$runtime/control.lock"
 }
 
+drop_stale_stops
 trap request_stop TERM INT
 
 mise exec -C "$root" -- noodle start &

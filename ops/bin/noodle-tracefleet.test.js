@@ -204,6 +204,33 @@ test("SIGTERM during a cycle exits 0 and leaves state", async () => {
   assert.equal(readFileSync(join(dir, ".noodle", "marker.json"), "utf8"), marker);
 });
 
+test("an unacked stop does not drain the next start", async () => {
+  const { dir, bin } = project(holdStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  writeFileSync(control, [
+    '{"id":"tracefleet-stop-all-stale","action":"stop-all"}',
+    '{"id":"tracefleet-drain-stale","action":"drain"}',
+    '{"id":"keep-pause","action":"pause"}',
+    "",
+  ].join("\n"));
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  try {
+    await waitFor(() => countLines(logPath, "start") >= 1, 5000);
+    const pending = readFileSync(control, "utf8");
+    assert.match(pending, /keep-pause/);
+    assert.doesNotMatch(pending, /tracefleet-drain-stale/);
+    assert.doesNotMatch(pending, /tracefleet-stop-all-stale/);
+    launched.child.kill("SIGTERM");
+    const result = await exitCode(launched.child);
+    assert.equal(result.code, 0, launched.output().stderr);
+    assert.equal(countLines(logPath, "drained"), 1);
+    assert.equal(countLines(logPath, "signaled"), 0);
+  } finally {
+    launched.child.kill("SIGKILL");
+  }
+});
+
 test("a cycle that fails on its own still exits non-zero", async () => {
   const { dir, bin } = project(holdStub());
   const launched = spawnLaunch(dir, bin, { NOODLE_STUB: "crash" });
@@ -243,8 +270,6 @@ done = "/bin/true"
 edit = "/bin/true"
 `);
   spawnSync("git", ["init", "-q"], { cwd: dir });
-  spawnSync("git", ["config", "user.email", "tracefleet@example.com"], { cwd: dir });
-  spawnSync("git", ["config", "user.name", "tracefleet"], { cwd: dir });
   mkdirSync(join(dir, ".noodle"));
   writeFileSync(join(dir, ".noodle", "marker.json"), marker);
   let seen = 0;
