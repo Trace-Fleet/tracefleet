@@ -53,7 +53,7 @@ require_bin() {
   fi
 }
 
-proc_start() {
+proc_fields() {
   target=$1
   if [ ! -r "/proc/$target/stat" ]; then
     return 1
@@ -64,7 +64,13 @@ proc_start() {
   if [ "$#" -lt 20 ]; then
     return 1
   fi
-  printf '%s\n' "${20}"
+  proc_state=$1
+  proc_stamp=${20}
+}
+
+proc_start() {
+  proc_fields "$1" || return 1
+  printf '%s\n' "$proc_stamp"
 }
 
 pid_alive() {
@@ -119,13 +125,23 @@ start_bg() {
   mkdir -p "$(dirname "$logfile")" "$(dirname "$pidfile")"
   nohup sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
   child=$!
-  stamp=$(proc_start "$child" 2>/dev/null || true)
-  if [ -z "${stamp:-}" ]; then
+  sleep 0.2
+  if ! kill -0 "$child" 2>/dev/null; then
+    wait "$child" 2>/dev/null || true
+    printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
+    return 2
+  fi
+  if ! proc_fields "$child" 2>/dev/null; then
     kill "$child" 2>/dev/null || true
     printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
     return 2
   fi
-  printf '%s %s\n' "$child" "$stamp" >"$pidfile"
+  if [ "$proc_state" = "Z" ]; then
+    wait "$child" 2>/dev/null || true
+    printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
+    return 2
+  fi
+  printf '%s %s\n' "$child" "$proc_stamp" >"$pidfile"
   return 0
 }
 
@@ -138,7 +154,18 @@ note_start() {
   if [ "$code" -eq 1 ]; then
     return 1
   fi
-  exit "$code"
+  return "$code"
+}
+
+abort_up() {
+  status=$1
+  if [ "$own_grafana" -eq 1 ]; then
+    stop_pid grafana "$pid_grafana"
+  fi
+  if [ "$own_tempo" -eq 1 ]; then
+    stop_pid tempo "$pid_tempo"
+  fi
+  exit "$status"
 }
 
 cmd_up() {
@@ -159,10 +186,20 @@ cmd_up() {
   if note_start tempo "$pid_tempo" "$log_tempo" "$TRACEFLEET_STATE/tempo" \
     tempo -config.file "$tempo_yaml" -config.expand-env=true; then
     own_tempo=1
+  else
+    code=$?
+    if [ "$code" -ne 1 ]; then
+      abort_up "$code"
+    fi
   fi
   if note_start grafana "$pid_grafana" "$log_grafana" "$homepath" \
     grafana server --homepath "$homepath" --config "$grafana_ini"; then
     own_grafana=1
+  else
+    code=$?
+    if [ "$code" -ne 1 ]; then
+      abort_up "$code"
+    fi
   fi
   printf 'http://127.0.0.1:3001/d/tracefleet-replay/tracefleet-replay\n'
   if [ "$foreground" -eq 0 ]; then

@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -507,8 +507,8 @@ test("up --foreground stops when the processes exit", { timeout: 15000 }, async 
     stderr += chunk.toString();
   });
   try {
-    await waitFor(join(state, "captured/grafana.argv"));
-    await waitFor(join(state, "captured/tempo.argv"));
+    await waitFor(join(state, "run/grafana.pid"));
+    await waitFor(join(state, "run/tempo.pid"));
     const down = spawnSync(script, ["down"], { encoding: "utf8", env });
     assert.equal(down.status, 0, down.stderr);
     const code = await new Promise((resolve) => child.once("close", resolve));
@@ -532,6 +532,42 @@ test("up --foreground leaves an already running stack up", { timeout: 15000 }, (
     assert.equal(spawnSync("kill", ["-0", pid]).status, 0);
     assert.equal(readFileSync(join(state, "captured/tempo.count"), "utf8").trim(), "1");
   } finally {
+    spawnSync(script, ["down"], { encoding: "utf8", env });
+  }
+});
+
+test("a failed grafana start stops tempo and removes its pidfile", { timeout: 15000 }, () => {
+  const root = mkdtempSync(join(tmpdir(), "tracefleet-fail-"));
+  const bin = join(root, "bin");
+  const state = join(root, "state");
+  const homepath = join(root, "grafana-home");
+  mkdirSync(bin);
+  mkdirSync(homepath);
+  writeFileSync(join(bin, "tempo"), [
+    "#!/bin/sh",
+    'mkdir -p "$TRACEFLEET_STATE/captured"',
+    'printf "%s\\n" "$$" > "$TRACEFLEET_STATE/captured/tempo.pid"',
+    "exec sleep 120",
+    "",
+  ].join("\n"), { mode: 0o755 });
+  writeFileSync(join(bin, "grafana"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const env = {
+    PATH: `${bin}:/usr/bin:/bin`,
+    HOME: join(root, "home"),
+    GRAFANA_HOMEPATH: homepath,
+    TRACEFLEET_STATE_DIR: state,
+  };
+  const up = spawnSync(script, ["up"], { encoding: "utf8", env });
+  let tempoPid = "";
+  try {
+    assert.notEqual(up.status, 0, up.stdout + up.stderr);
+    tempoPid = readFileSync(join(state, "captured/tempo.pid"), "utf8").trim();
+    assert.notEqual(tempoPid, "");
+    assert.notEqual(spawnSync("kill", ["-0", tempoPid]).status, 0);
+    assert.equal(existsSync(join(state, "run/tempo.pid")), false);
+    assert.equal(existsSync(join(state, "run/grafana.pid")), false);
+  } finally {
+    if (tempoPid) spawnSync("kill", ["-9", tempoPid]);
     spawnSync(script, ["down"], { encoding: "utf8", env });
   }
 });
