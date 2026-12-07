@@ -77,7 +77,7 @@ function readHeredocWord(text, i) {
 
 function atWordStart(text, i) {
   if (i === 0) return true;
-  return /[\s;|&()<>]/.test(text[i - 1]);
+  return /[\s;|&(<>]/.test(text[i - 1]);
 }
 
 function pushComment(state, start, bodyStart, bodyEnd) {
@@ -106,9 +106,22 @@ function skipParam(state) {
       state.i += 1;
       continue;
     }
+    if (quote) {
+      state.i += 1;
+      continue;
+    }
     if (ch === "'" || ch === '"') {
       quote = ch;
       state.i += 1;
+      continue;
+    }
+    if (ch === "`") {
+      state.i += 1;
+      scanShellRegion(state, "`");
+      continue;
+    }
+    if (ch === "$") {
+      scanDollar(state, false);
       continue;
     }
     if (ch === "{") depth += 1;
@@ -256,8 +269,17 @@ function consumeHeredocBodies(state, words) {
   }
 }
 
+function readBareWord(state) {
+  const start = state.i;
+  state.i += 1;
+  while (/[A-Za-z0-9_]/.test(state.text[state.i] || "")) state.i += 1;
+  return state.text.slice(start, state.i);
+}
+
 function scanShellRegion(state, closer) {
   const pending = [];
+  let paren = 0;
+  let caseDepth = 0;
   while (state.i < state.text.length) {
     const ch = state.text[state.i];
     if (ch === "\n") {
@@ -269,9 +291,30 @@ function scanShellRegion(state, closer) {
       }
       continue;
     }
-    if (closer === ")" && ch === ")") {
+    if (ch === "(" && state.text[state.i + 1] === "(") {
+      state.i += 2;
+      scanArith(state);
+      continue;
+    }
+    if (ch === "(") {
+      paren += 1;
       state.i += 1;
-      return;
+      continue;
+    }
+    if (ch === ")") {
+      if (paren > 0) {
+        paren -= 1;
+        state.i += 1;
+        continue;
+      }
+      if (caseDepth > 0) {
+        state.i += 1;
+        continue;
+      }
+      if (closer === ")") {
+        state.i += 1;
+        return;
+      }
     }
     if (closer === "`" && ch === "`" && state.text[state.i - 1] !== "\\") {
       state.i += 1;
@@ -312,6 +355,12 @@ function scanShellRegion(state, closer) {
       state.i += 1;
       while (state.i < state.text.length && state.text[state.i] !== "\n") state.i += 1;
       pushComment(state, start, bodyStart, state.i);
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch) && atWordStart(state.text, state.i)) {
+      const word = readBareWord(state);
+      if (word === "case") caseDepth += 1;
+      else if (word === "esac" && caseDepth > 0) caseDepth -= 1;
       continue;
     }
     state.i += 1;
@@ -405,6 +454,7 @@ function consumeTemplate(state) {
     }
     if (ch === "$" && state.text[state.i + 1] === "{") {
       state.i += 2;
+      state.canRegex = true;
       scanJsCode(state, true);
       continue;
     }
@@ -493,6 +543,11 @@ function scanJsCode(state, stopOnBrace) {
     }
     if (")".includes(ch) || "]".includes(ch)) {
       state.i += 1;
+      state.canRegex = false;
+      continue;
+    }
+    if ((ch === "+" || ch === "-") && state.text[state.i + 1] === ch) {
+      state.i += 2;
       state.canRegex = false;
       continue;
     }

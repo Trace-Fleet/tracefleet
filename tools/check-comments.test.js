@@ -35,3 +35,43 @@ test("a hash inside a nested substitution is not a shell comment", () => {
   const text = "echo \"$(echo \"$(echo \"a # b\")\")\"\n# after\n";
   assert.deepEqual(bodies(shellComments(text)), [" after"]);
 });
+
+test("a case arm does not end a command substitution", () => {
+  const text = 'echo "$(case $x in x) echo "a # b";; esac)"\n# real\n';
+  assert.deepEqual(bodies(shellComments(text)), [" real"]);
+});
+
+test("a subshell inside a substitution is not its end", () => {
+  const text = 'echo "$( ( echo x ) echo "a # b" )"\n# real\n';
+  assert.deepEqual(bodies(shellComments(text)), [" real"]);
+});
+
+test("an arithmetic for loop inside a substitution is not its end", () => {
+  const text = 'echo "$(for ((i=0; i<1; i++)); do echo "a # b"; done)"\n# real\n';
+  assert.deepEqual(bodies(shellComments(text)), [" real"]);
+});
+
+test("a hash glued to a substitution is not a comment", () => {
+  const text = "echo $(echo hi)#suffix\necho $((1))#suffix\n# real\n";
+  assert.deepEqual(bodies(shellComments(text)), [" real"]);
+});
+
+test("a comment inside a nested expansion is not skipped", () => {
+  const text = "echo ${x-$(echo hi # inside\n)}\n# real\n";
+  assert.deepEqual(bodies(shellComments(text)), [" inside", " real"]);
+});
+
+test("a brace inside a nested substitution does not end the expansion", () => {
+  const text = "echo ${x-$(echo }) # notend\n}\n# real\n";
+  assert.deepEqual(bodies(shellComments(text)), [" real"]);
+});
+
+test("a regex in a tagged template interpolation is not a comment", () => {
+  const text = "const n = 1\nfoo`${/http:\\/\\//}`\n// real\n";
+  assert.deepEqual(bodies(jsComments(text)), [" real"]);
+});
+
+test("a postfix increment does not turn division into a regex", () => {
+  const text = "function f(i, n) {\n  return i++ / n;\n  // real\n}\n";
+  assert.deepEqual(bodies(jsComments(text)), [" real"]);
+});
