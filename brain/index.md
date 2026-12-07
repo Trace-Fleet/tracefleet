@@ -1,5 +1,8 @@
 # Brain
 
+## Codebase
+- [[codebase/grok-native-otel]]
+
 ## Principles
 - [[principles]]
 - [[principles/boundary-discipline]]

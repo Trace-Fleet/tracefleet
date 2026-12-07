@@ -187,6 +187,8 @@ importers:
 
   apps/alias-sync: {}
 
+  packages/otel-spine: {}
+
   packages/telemetry:
     dependencies:
       '@sentry/node':

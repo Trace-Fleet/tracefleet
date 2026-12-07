@@ -1,0 +1,58 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const replayScript = join(packageRoot, "src", "replay.js");
+const chain = "invoke_agent chief-of-staff > subagent worker > invoke_agent worker > chat grok-4.7 > execute_tool run_terminal_command";
+
+function runReplay() {
+  const env = { ...process.env };
+  delete env.TRACEFLEET_OTLP_ENDPOINT;
+  return spawnSync(process.execPath, [replayScript], {
+    cwd: packageRoot,
+    env,
+    encoding: "utf8",
+  });
+}
+
+test("demo script prints one nested chief-of-staff to tool trace", () => {
+  const first = runReplay();
+  const second = runReplay();
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(first.stdout, second.stdout);
+  const lines = first.stdout.trim().split("\n");
+  assert.equal(lines[0], chain);
+  assert.match(lines[1], /^trace=[0-9a-f]{32}$/);
+  const traceId = lines[1].slice("trace=".length);
+  assert.match(lines.at(-1), /^jsonl=\//);
+  const tree = lines.slice(2, -1);
+  const rows = tree.map((line) => {
+    const match = /^( *)(.+) trace=([0-9a-f]{32}) span=([0-9a-f]{16}) parent=([0-9a-f]{16}|-)$/.exec(line);
+    assert.ok(match, line);
+    return {
+      depth: match[1].length / 2,
+      name: match[2],
+      traceId: match[3],
+      spanId: match[4],
+      parent: match[5],
+    };
+  });
+  assert.deepEqual(rows.map((row) => row.name), chain.split(" > "));
+  assert.deepEqual(rows.map((row) => row.depth), [0, 1, 2, 3, 4]);
+  let previous = "-";
+  for (const row of rows) {
+    assert.equal(row.traceId, traceId);
+    assert.equal(row.parent, previous);
+    previous = row.spanId;
+  }
+  const jsonlPath = lines.at(-1).slice("jsonl=".length);
+  const spans = readFileSync(jsonlPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(spans.length, rows.length);
+  assert.deepEqual(spans.map((span) => span.traceId), rows.map(() => traceId));
+  assert.equal(spans.at(-1).attributes["gen_ai.tool.call.id"], "call-2a4409e1-8146-4e31-b4d8-6459efcb0997-0");
+});
