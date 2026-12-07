@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+There are no release tags. Package versions are `0.0.0`. Everything below is unreleased.
+
+## [Unreleased]
+
+### Added
+
+- Open-source docs: README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, SUPPORT, NOTICE, this changelog, issue templates, and a pull request template. The README covers the milestone 1 replay, the example trace, and the noodle stop.
+- Loopback Grafana 13.3.2 and Tempo 3.1.1 replay under `ops/observability`. User processes on `127.0.0.1`, no systemd unit, binaries not vendored. Dashboard `http://127.0.0.1:3001/d/tracefleet-replay`. Trace `c00182b3d004fe45633de82a97d9b21e`.
+- `@tracefleet/otel-spine`: chief-of-staff to worker replay, W3C `traceparent` propagation, GenAI span attributes, owner-only JSONL export, and optional OTLP (`181ecba`).
+- `@tracefleet/alias-sync`: report-only alias diff.
+- `@tracefleet/telemetry`: Sentry init, disabled when `SENTRY_DSN` is unset.
+- mise and pnpm workspace, noodle user unit, comment check, regression-test check, and CodeQL.
+- Skill and brain files from `potetos-for-everyone` 0.1.0 and brainmaxxing `ec4d8e4`. See [NOTICE.md](NOTICE.md).
+
+### Changed
+
+- The noodle unit on `main` does not open a browser when it starts.
+
+### Fixed
+
+- `xdg-open` keeps the opened tab, its fragment, and one lock (`79bbd3f`).
+- Replay span ids stay unique across a spawned worker, and the JSONL file is created with mode `0600` (`181ecba`).
+- `alias-sync` exits 2 when the live alias file cannot be read, and it keeps bash quoting rules.

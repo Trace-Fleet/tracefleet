@@ -3,6 +3,7 @@
 ## Codebase
 - [[codebase/grok-native-otel]]
 - [[codebase/local-grafana-replay]]
+- [[codebase/noodle-stop]]
 
 ## Principles
 - [[principles]]
