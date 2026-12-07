@@ -129,24 +129,51 @@ start_bg() {
     nohup sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
   fi
   child=$!
-  sleep 0.2
-  if ! kill -0 "$child" 2>/dev/null; then
-    wait "$child" 2>/dev/null || true
-    printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
-    return 2
-  fi
+  inflight=$child
   if ! proc_fields "$child" 2>/dev/null; then
     kill "$child" 2>/dev/null || true
+    inflight=
     printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
     return 2
   fi
   if [ "$proc_state" = "Z" ]; then
     wait "$child" 2>/dev/null || true
+    inflight=
     printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
     return 2
   fi
   printf '%s %s\n' "$child" "$proc_stamp" >"$pidfile"
+  sleep "${TRACEFLEET_START_SETTLE:-0.2}"
+  if ! kill -0 "$child" 2>/dev/null || ! proc_fields "$child" 2>/dev/null || [ "$proc_state" = "Z" ]; then
+    wait "$child" 2>/dev/null || true
+    rm -f "$pidfile"
+    inflight=
+    printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
+    return 2
+  fi
+  inflight=
   return 0
+}
+
+stop_inflight() {
+  if [ -z "${inflight:-}" ]; then
+    return 0
+  fi
+  if kill -0 "$inflight" 2>/dev/null; then
+    kill "$inflight" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 20 ]; do
+      if ! kill -0 "$inflight" 2>/dev/null; then
+        break
+      fi
+      i=$((i + 1))
+      sleep 0.1
+    done
+    if kill -0 "$inflight" 2>/dev/null; then
+      kill -9 "$inflight" 2>/dev/null || true
+    fi
+  fi
+  inflight=
 }
 
 note_start() {
@@ -188,7 +215,7 @@ cmd_up() {
   own_tempo=0
   own_grafana=0
   if [ "$foreground" -eq 1 ]; then
-    trap 'if [ "$own_grafana" -eq 1 ]; then stop_pid grafana "$pid_grafana"; fi; if [ "$own_tempo" -eq 1 ]; then stop_pid tempo "$pid_tempo"; fi; exit 0' HUP INT TERM
+    trap 'stop_inflight; stop_pid grafana "$pid_grafana"; stop_pid tempo "$pid_tempo"; exit 0' HUP INT TERM
   fi
   if note_start tempo "$pid_tempo" "$log_tempo" "$TRACEFLEET_STATE/tempo" \
     tempo -config.file "$tempo_yaml" -config.expand-env=true; then

@@ -536,6 +536,33 @@ test("up --foreground leaves an already running stack up", { timeout: 15000 }, (
   }
 });
 
+test("up --foreground stops a process still inside startup", { timeout: 15000 }, async () => {
+  const state = mkdtempSync(join(tmpdir(), "tracefleet-inflight-"));
+  const { env } = stageFakes({
+    TRACEFLEET_STATE_DIR: state,
+    TRACEFLEET_START_SETTLE: "2",
+  });
+  const child = spawn(script, ["up", "--foreground"], { env });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk.toString();
+  });
+  let tempoPid = "";
+  try {
+    tempoPid = (await waitFor(join(state, "run/tempo.pid"))).trim().split(/\s+/)[0];
+    child.kill("SIGHUP");
+    const code = await new Promise((resolve) => child.once("close", resolve));
+    assert.equal(code, 0, stderr);
+    assert.notEqual(spawnSync("kill", ["-0", tempoPid]).status, 0);
+    assert.equal(existsSync(join(state, "run/tempo.pid")), false);
+    assert.equal(existsSync(join(state, "run/grafana.pid")), false);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    if (tempoPid) spawnSync("kill", ["-9", tempoPid]);
+    spawnSync(script, ["down"], { encoding: "utf8", env });
+  }
+});
+
 test("up --foreground stops its processes on SIGHUP", { timeout: 15000 }, async () => {
   const state = mkdtempSync(join(tmpdir(), "tracefleet-hup-"));
   const { env } = stageFakes({ TRACEFLEET_STATE_DIR: state });
