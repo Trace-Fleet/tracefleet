@@ -612,9 +612,8 @@ export async function startLive(options = {}) {
       if (run.cancelled || outcome.cancelled) await finish(run, "cancelled", "cancelled");
       else if (outcome.error) await finish(run, "error", outcome.error);
       else await finish(run, "done");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      await finish(run, run.cancelled ? "cancelled" : "error", run.cancelled ? "cancelled" : message);
+    } catch {
+      await finish(run, run.cancelled ? "cancelled" : "error", run.cancelled ? "cancelled" : "run failed");
     } finally {
       if (active === run) active = null;
     }
@@ -746,8 +745,9 @@ export async function startLive(options = {}) {
       }
       sendJson(res, 404, { error: "not found" });
     } catch (error) {
-      const status = error.status || 500;
-      if (!res.headersSent) sendJson(res, status, { error: error instanceof Error ? error.message : String(error) });
+      const status = error.status === 400 || error.status === 409 || error.status === 503 ? error.status : 500;
+      const text = status === 400 ? "bad request" : status === 409 ? "a run is already in progress" : status === 503 ? "shutting down" : "request failed";
+      if (!res.headersSent) sendJson(res, status, { error: text });
     }
   });
   web.requestTimeout = 0;

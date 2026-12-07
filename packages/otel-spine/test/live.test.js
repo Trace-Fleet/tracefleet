@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -63,6 +63,15 @@ function fixturePids() {
     }
   }
   return found;
+}
+
+function readOpened(file) {
+  const fd = openSync(file, "r");
+  try {
+    return { mode: fstatSync(fd).mode, text: readFileSync(fd, "utf8") };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function walkJsonl(dir, out = []) {
@@ -164,6 +173,31 @@ test("a non-loopback export endpoint is rejected", async () => {
       /loopback/,
     );
   } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("a malformed run body returns a fixed message", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-bad-"));
+  let live;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      otlpEndpoint: null,
+    });
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{",
+    });
+    const body = await posted.json();
+    assert.equal(posted.status, 400);
+    assert.equal(body.error, "bad request");
+    assert.equal(Object.hasOwn(body, "stack"), false);
+  } finally {
+    if (live) await live.shutdown();
     rmSync(stateDir, { recursive: true, force: true });
   }
 });
@@ -289,19 +323,20 @@ test("fixture runs stream a nested trace and export each span to loopback", { ti
       assert.equal(mine.length, chain.length);
       assert.deepEqual(mine.map((span) => span.name).sort(), [...chain].sort());
     }
+    const files = walkJsonl(stateDir);
+    assert.equal(files.length, 2);
+    const opened = files.map((file) => readOpened(file));
     const raw = [
       html,
       seen,
       JSON.stringify(traces),
       bodies.join("\n"),
-      ...walkJsonl(stateDir).map((file) => readFileSync(file, "utf8")),
+      ...opened.map((item) => item.text),
     ].join("\n");
     assertClean("live output", raw);
-    const files = walkJsonl(stateDir);
-    assert.equal(files.length, 2);
-    for (const file of files) {
-      assert.equal(statSync(file).mode & 0o077, 0);
-      const lines = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    for (const item of opened) {
+      assert.equal(item.mode & 0o077, 0);
+      const lines = item.text.trim().split("\n").map((line) => JSON.parse(line));
       assert.equal(lines.length, chain.length);
       assert.equal(new Set(lines.map((line) => line.traceId)).size, 1);
       assert.equal(lines.every((line) => line.status.code === "ok"), true);
