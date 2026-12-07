@@ -16,6 +16,8 @@ The handoff between those processes is a W3C `traceparent` (`00-<32 hex>-<16 hex
 
 [ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json](ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json) pins one captured run. Its description calls the demo a 90-second nested replay. The trace id is `c00182b3d004fe45633de82a97d9b21e`. The panel lists the same five span names and a root duration of 8148ms, from a headless grok run on 2026-12-06.
 
+The merges, that trace, the recording checksum, and the kill-switch retest are in [docs/evidence/milestone-1.md](docs/evidence/milestone-1.md).
+
 ## How the spine works
 
 `packages/otel-spine` does not read a trace id from the Grok log fixture. Those records have empty trace and span ids, so [replay.js](packages/otel-spine/src/replay.js) creates the trace.
@@ -114,7 +116,7 @@ The clean stop is [draft #4](https://github.com/Trace-Fleet/tracefleet/pull/4), 
 
 ## Evidence
 
-Git is the only source of truth. A claim in a change should point at something a reviewer can open: a command and its output, a version pin, a pull request, a file in git, or the dashboard file linked above. The replay recording is not in git.
+Git is the only source of truth. A claim in a change should point at something a reviewer can open: a command and its output, a version pin, a pull request, a file in git, or the dashboard file linked above. The replay recording is not in git. Milestone 1 facts are in [docs/evidence/milestone-1.md](docs/evidence/milestone-1.md).
 
 The merge gate is in [CONTRIBUTING.md](CONTRIBUTING.md). Immediately before marking a pull request ready or merging it, on that exact head: checks are green, unresolved Bugbot threads are empty, and open code-scanning alerts are empty.
 
