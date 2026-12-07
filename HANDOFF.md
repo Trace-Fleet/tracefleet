@@ -1,5 +1,5 @@
 # Tracefleet — Full Project Handoff
-Owner: Tracefleet Lead · Human: Ryan Knox · Received 2026-12-06 9:50 AM ET (t10u)
+Owner: Tracefleet Lead · Received 2026-12-06 9:50 AM ET (t10u)
 Status: Clean-slate start (Omarchy fresh install in progress)
 Source of truth: This document + Git
 
@@ -54,8 +54,8 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 8. Dr Eggbot reverse-interview used to generate the final one-job spec for Tracefleet Lead (and later the personal bot).
 
 ## Observability Layer (the product)
-- Fork or adapt agent-otel-kit as the spine.
-- Borrow from hermes-otel: nested span hierarchy (agent → llm → tool / skill / subagent); W3C Trace Context propagation; non-blocking multi-backend fan-out; GenAI semantic conventions + provenance attributes.
+- The spine is new code in `packages/otel-spine`. [agent-otel-kit](https://github.com/s3onghyun/agent-otel-kit) and [hermes-otel](https://github.com/briancaffey/hermes-otel) were evaluated and were not used as a code base. No code from either repository is in this tree. See [NOTICE.md](NOTICE.md).
+- The spine uses a nested span hierarchy (agent, llm, tool, skill, subagent), W3C Trace Context propagation, fan-out to a local JSONL file and an optional OTLP endpoint, and GenAI semantic-convention attributes plus delegation attributes.
 - Consume Grok Build's native external OTEL stream where possible (avoid re-instrumenting).
 - Decision Replay dashboard (Grafana): click a chief-of-staff span, see the full delegation tree.
 - Kill-switch scripts (fleet-stop / fleet-start) bound to Hyprland hotkeys.
@@ -63,7 +63,7 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 ## 15-Day PoC Path
 - Days 1–4: Foundation (steps 1–8).
 - Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone).
-- Days 9–12: agent-otel-kit fork + GenAI/provenance attributes + W3C propagation.
+- Days 9–12: new otel spine, GenAI and delegation attributes, W3C propagation.
 - Days 13–15: Replay dashboard + 90-second demo video + kill-switch test.
 - Then apply to Grok for Builders with repo + demo.
 
