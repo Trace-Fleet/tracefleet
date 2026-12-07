@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { attachGrok } from "./attach.js";
+import { decodeExportLogs } from "./decode-logs.js";
+import { configuredOtlpEndpoint, createExporter } from "./export.js";
+import { publicAttributes } from "./identity.js";
+import { createIds, formatChain, formatTree, openSpan } from "./spans.js";
+import { delegatorFromTracestate, parentFromEnv, spanStartFromTracestate, traceEnv } from "./traceparent.js";
+
+const FIXTURE_FILES = ["003_v__logs.bin", "005_v__logs.bin"];
+
+export function defaultFixtureDir() {
+  return join(dirname(fileURLToPath(import.meta.url)), "..", "test", "fixtures", "grok-1.0.100");
+}
+
+export function loadFixture(dir) {
+  const records = [];
+  for (const name of FIXTURE_FILES) {
+    records.push(...decodeExportLogs(readFileSync(join(dir, name))));
+  }
+  return records;
+}
+
+function sessionIdOf(records) {
+  for (const record of records) {
+    if (typeof record.sessionId === "string" && record.sessionId) return record.sessionId;
+  }
+  return null;
+}
+
+export function runWorker(records, { ids, parentEnv = {} } = {}) {
+  const list = Array.isArray(records) ? records : [];
+  const parent = parentFromEnv(parentEnv);
+  const factory = ids ?? createIds(parent ? spanStartFromTracestate(parent.traceState) : 1);
+  const sessionId = sessionIdOf(list);
+  const delegatedBy = parent ? delegatorFromTracestate(parent.traceState) : null;
+  const agent = openSpan({
+    parent,
+    kind: "agent",
+    spec: { agentName: "worker" },
+    ids: factory,
+    attributes: {
+      ...(sessionId ? { "tracefleet.session.id": sessionId } : {}),
+      ...(delegatedBy ? { "tracefleet.delegated_by": delegatedBy } : {}),
+    },
+  });
+  const attached = attachGrok(agent, list, factory);
+  return {
+    agent,
+    llmSpans: attached.llmSpans,
+    toolSpans: attached.toolSpans,
+    spans: [agent, ...attached.llmSpans, ...attached.toolSpans],
+  };
+}
+
+export function replayRecords(records, { ids = createIds(), exporter = null } = {}) {
+  const list = Array.isArray(records) ? records : [];
+  const sessionId = sessionIdOf(list);
+  const root = openSpan({
+    kind: "agent",
+    spec: { agentName: "chief-of-staff" },
+    ids,
+    attributes: { "tracefleet.delegated_to": "worker" },
+  });
+  const delegation = openSpan({
+    parent: root,
+    kind: "subagent",
+    spec: { agentName: "worker" },
+    ids,
+    attributes: {
+      "tracefleet.delegated_by": "chief-of-staff",
+      ...(sessionId ? { "tracefleet.session.id": sessionId } : {}),
+    },
+    traceState: "tracefleet=delegator:chief-of-staff",
+  });
+  const env = traceEnv(delegation, {});
+  const worker = runWorker(list, { ids, parentEnv: env });
+  root.startTimeUnixNano = worker.agent.startTimeUnixNano;
+  root.endTimeUnixNano = worker.agent.endTimeUnixNano;
+  delegation.startTimeUnixNano = worker.agent.startTimeUnixNano;
+  delegation.endTimeUnixNano = worker.agent.endTimeUnixNano;
+  const resource = publicAttributes(list.find((record) => record.resource)?.resource ?? {});
+  const spans = [root, delegation, ...worker.spans];
+  for (const span of spans) span.resource = resource;
+  if (exporter) {
+    for (const span of spans) exporter.exportSpan(span);
+  }
+  return { spans, root, delegation, worker, env };
+}
+
+export function freshJsonlPath() {
+  return join(mkdtempSync(join(tmpdir(), "tracefleet-replay-")), "spans.jsonl");
+}
+
+export async function replayDemo({
+  fixtureDir = defaultFixtureDir(),
+  jsonlPath = freshJsonlPath(),
+  otlpEndpoint = null,
+  otlpTimeoutMs = 200,
+} = {}) {
+  const records = loadFixture(fixtureDir);
+  const exporter = createExporter({ jsonlPath, otlpEndpoint, otlpTimeoutMs });
+  const result = replayRecords(records, { exporter });
+  await exporter.flush();
+  return { ...result, jsonlPath };
+}
+
+export function formatReplay(spans) {
+  const traceId = spans[0]?.traceId ?? "";
+  return `${formatChain(spans)}\ntrace=${traceId}\n${formatTree(spans)}`;
+}
+
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+async function main() {
+  const jsonlPath = freshJsonlPath();
+  const result = await replayDemo({
+    jsonlPath,
+    otlpEndpoint: configuredOtlpEndpoint(),
+  });
+  console.log(formatReplay(result.spans));
+  console.log(`jsonl=${jsonlPath}`);
+}
+
+if (isDirectRun()) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  });
+}

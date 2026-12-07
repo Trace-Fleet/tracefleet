@@ -1,0 +1,14 @@
+{
+  "name": "@tracefleet/otel-spine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "check": "for f in src/*.js; do node --check \"$f\" || exit 1; done && node --test test/",
+    "replay": "node src/replay.js"
+  }
+}
