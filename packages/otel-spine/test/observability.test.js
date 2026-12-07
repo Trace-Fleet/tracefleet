@@ -216,6 +216,18 @@ function stageFakes(envExtra) {
   return { root, env, homepath };
 }
 
+test("live demo does not print process environment values", () => {
+  const text = readFileSync(new URL("../demo/live-demo.mjs", import.meta.url), "utf8");
+  const logs = [...text.matchAll(/console\.log\((?:`[^`]*`|"[^"]*"|'[^']*')\)/g)].map((match) => match[0]);
+  assert.ok(logs.length >= 4);
+  for (const line of logs) {
+    assert.equal(line.includes("childEnv"), false, line);
+    assert.equal(line.includes("process.env"), false, line);
+    assert.equal(line.includes("TRACEPARENT"), false, line);
+    assert.equal(line.includes("TRACESTATE"), false, line);
+  }
+});
+
 test("demo modules import the spine", () => {
   assert.equal(typeof live.runLiveDemo, "function");
   assert.equal(typeof load.loadSpans, "function");

@@ -85,7 +85,7 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
       OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
       OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${PORT}`,
     };
-    console.log(`chief-of-staff delegates -> TRACEPARENT=${childEnv.TRACEPARENT} TRACESTATE=${childEnv.TRACESTATE}`);
+    console.log(`chief-of-staff delegates trace=${delegation.traceId} span=${delegation.spanId}`);
     const args = [
       "--always-approve",
       "--output-format",
