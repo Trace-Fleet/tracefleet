@@ -1,6 +1,6 @@
 # Milestone 1 evidence
 
-Facts for the nested chief-of-staff to worker replay. The recording file and the kill-switch raw log stay on the maintainer host.
+Facts for the nested chief-of-staff to worker replay. The recording file is committed at [docs/demos/tracefleet-demo-90s.mp4](../demos/tracefleet-demo-90s.mp4). The kill-switch raw log stays on the maintainer host.
 
 ## Merges
 
@@ -17,7 +17,7 @@ Trace `c00182b3d004fe45633de82a97d9b21e`: 5 spans in one trace, chief-of-staff â
 
 ## 90-second recording
 
-Kept outside git, on the maintainer host.
+Committed at [docs/demos/tracefleet-demo-90s.mp4](../demos/tracefleet-demo-90s.mp4).
 
 - File `tracefleet-demo-90s.mp4`, h264 yuv420p, 1280x720, 10 fps, 902 frames, duration 90.2 s, 885676 bytes.
 - sha256 `ae78b5885047e7abae8aa069a71c2fbfc9114be7161778b86f52132495c08fcb`.

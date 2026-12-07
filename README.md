@@ -6,7 +6,11 @@ Status is pre-1.0. Workspace packages are version `0.0.0`. There is no release t
 
 ## Milestone 1
 
-Milestone 1 is the nested chief-of-staff to worker replay. [HANDOFF.md](HANDOFF.md) names the target as a 90-second replay. The recording is not in this repository.
+Milestone 1 is the nested chief-of-staff to worker replay. [HANDOFF.md](HANDOFF.md) names the target as a 90-second replay. The recording is in the repository at [docs/demos/tracefleet-demo-90s.mp4](docs/demos/tracefleet-demo-90s.mp4).
+
+### 90-second demo
+
+[90-second demo](docs/demos/tracefleet-demo-90s.mp4): the milestone 1 nested chief-of-staff to worker replay, trace `c00182b3d004fe45633de82a97d9b21e`, 90.2 s, 1280x720.
 
 On `main`, `pnpm replay` prints five spans that share one trace id. [packages/otel-spine/test/replay.test.js](packages/otel-spine/test/replay.test.js) locks the chain:
 
@@ -116,7 +120,7 @@ The clean stop is [draft #4](https://github.com/Trace-Fleet/tracefleet/pull/4), 
 
 ## Evidence
 
-Git is the only source of truth. A claim in a change should point at something a reviewer can open: a command and its output, a version pin, a pull request, a file in git, or the dashboard file linked above. The replay recording is not in git. Milestone 1 facts are in [docs/evidence/milestone-1.md](docs/evidence/milestone-1.md).
+Git is the only source of truth. A claim in a change should point at something a reviewer can open: a command and its output, a version pin, a pull request, a file in git, or the dashboard file linked above. The replay recording is in git at [docs/demos/tracefleet-demo-90s.mp4](docs/demos/tracefleet-demo-90s.mp4). Milestone 1 facts are in [docs/evidence/milestone-1.md](docs/evidence/milestone-1.md).
 
 The merge gate is in [CONTRIBUTING.md](CONTRIBUTING.md). Immediately before marking a pull request ready or merging it, on that exact head: checks are green, unresolved Bugbot threads are empty, and open code-scanning alerts are empty.
 

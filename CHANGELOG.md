@@ -10,7 +10,8 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Added
 
-- Milestone 1 evidence in [docs/evidence/milestone-1.md](docs/evidence/milestone-1.md): squash merges #3, #6, #4, and #5, replay trace `c00182b3d004fe45633de82a97d9b21e`, the 90-second recording checksum, and the 2026-12-07 kill-switch retest. The recording file stays on the maintainer host.
+- Milestone 1 90-second demo video at [docs/demos/tracefleet-demo-90s.mp4](docs/demos/tracefleet-demo-90s.mp4), linked from the README.
+- Milestone 1 evidence in [docs/evidence/milestone-1.md](docs/evidence/milestone-1.md): squash merges #3, #6, #4, and #5, replay trace `c00182b3d004fe45633de82a97d9b21e`, the 90-second recording checksum, and the 2026-12-07 kill-switch retest. The recording file stays on the maintainer host; it is now also committed at [docs/demos/tracefleet-demo-90s.mp4](docs/demos/tracefleet-demo-90s.mp4).
 - Open-source docs: README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, SUPPORT, NOTICE, this changelog, issue templates, and a pull request template. The README covers the milestone 1 replay, the example trace, and the noodle stop.
 - Loopback Grafana 13.3.2 and Tempo 3.1.1 replay under `ops/observability`. User processes on `127.0.0.1`, no systemd unit, binaries not vendored. Dashboard `http://127.0.0.1:3001/d/tracefleet-replay`. Trace `c00182b3d004fe45633de82a97d9b21e`.
 - `@tracefleet/otel-spine`: chief-of-staff to worker replay, W3C `traceparent` propagation, GenAI span attributes, owner-only JSONL export, and optional OTLP (`181ecba`).
