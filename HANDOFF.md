@@ -21,6 +21,12 @@ PoC target: a 90-second nested trace replay (chief-of-staff → worker) submitte
 - Only act on Ryan's explicit yes in chat.
 - Follow Tan's method: marketplace installs first, then skills, then bots defined by reverse-interview (Dr Eggbot pattern).
 - When creating or recommending bots: pull Lauren Tan's stack (pstack + potetos-for-everyone) and any of her published marketplace bots first. For anything missing, use the Dr Eggbot reverse-interview flow. Do not hand-write personas.
+- Merge gate (non-skippable).
+Before marking any PR ready or merging it, and immediately before that action:
+1. Fetch the unresolved Bugbot review threads on the exact head commit.
+2. Fetch the open code-scanning (CodeQL) alerts on the PR.
+3. If either list is non-empty, stop, report the findings verbatim, and do not mark ready or merge until they are fixed or explicitly waived by Ryan.
+Checks green is not sufficient evidence. The gate is: checks green AND zero unresolved Bugbot findings AND zero open code-scanning alerts on this head, inspected immediately before the merge action.
 
 ## Circle Back
 - Lauren Tan's Dune framework. Parked as a post-Builders item: an architecture rewrite that organizes code around features and typed interfaces, run as a week-three experiment only after the replay layer is proven. Status: not started. Do not start it.
