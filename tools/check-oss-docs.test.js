@@ -17,7 +17,10 @@ test("README does not call the project a fork and names the replay commands", ()
   assert.match(text, /pnpm install/);
   assert.match(text, /pnpm replay/);
   assert.match(text, /```mermaid/);
-  assert.match(text, /HANDOFF\.md/);
+  assert.match(
+    text,
+    /## Contributing\n[\s\S]*\]\(https:\/\/github\.com\/orgs\/Trace-Fleet\/projects\/1\)[\s\S]*\n## Security\n/,
+  );
   assert.match(text, /NOTICE\.md/);
 });
 

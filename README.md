@@ -131,7 +131,7 @@ Milestone 1 facts are in [docs/evidence/milestone-1.md](docs/evidence/milestone-
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Bug reports and feature requests use [GitHub issues](https://github.com/Trace-Fleet/tracefleet/issues). The conduct policy is [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Support scope is [SUPPORT.md](SUPPORT.md).
 
-See [HANDOFF.md](HANDOFF.md).
+Roadmap and status are tracked on the [Tracefleet project board](https://github.com/orgs/Trace-Fleet/projects/1).
 
 ## Security
 
