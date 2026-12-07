@@ -110,6 +110,30 @@ node packages/otel-spine/demo/load-spans.mjs /path/to/dir
 
 In the dashboard Trace ID box, enter the trace id that `pnpm replay` printed.
 
+`node packages/otel-spine/demo/live-demo.mjs` is a one-shot `grok` capture. Stop Tempo first: that script binds 127.0.0.1:4318 itself.
+
+## Live demo
+
+`pnpm live` serves one HTML page on `127.0.0.1`. It prints `listening 127.0.0.1:<port>`. The first choice is port `8790`. If that port is taken, it binds another loopback port and prints that one.
+
+Open the printed URL. The page shows the active backend. `grok` is selected when the `grok` executable is on `PATH`. Otherwise the backend is `fixture`. The form can switch the backend for the next run.
+
+Type a prompt and press Run. The page opens a chief-of-staff span, hands the worker a W3C `traceparent`, and shows the span tree and the worker output as the run proceeds. Each Run is its own trace. The tree matches `pnpm replay`:
+
+`invoke_agent chief-of-staff` > `subagent worker` > `invoke_agent worker` > `chat` > `execute_tool`
+
+`fixture` replays `packages/otel-spine/test/fixtures/grok-1.0.100` and does not call a model. Event gaps follow that capture's timestamps (a single gap is capped at 10 seconds). `grok` spawns the CLI headless, the same way `live-demo.mjs` does, and streams its stdout. The log receiver binds `127.0.0.1` and `TRACEFLEET_LOG_PORT`, or an ephemeral port when that variable is unset. It does not use `4318`, so Tempo can stay up.
+
+```sh
+pnpm live
+TRACEFLEET_LIVE_BACKEND=fixture pnpm live
+TRACEFLEET_OTLP_ENDPOINT=http://127.0.0.1:4318/v1/traces pnpm live
+```
+
+`TRACEFLEET_OTLP_ENDPOINT` must be a loopback `http` or `https` URL. Finished spans are written to `spans.jsonl` (mode `0600`) under the tracefleet state directory and posted to that URL. The page shows the trace id and `http://127.0.0.1:3001/d/tracefleet-replay?var-traceId=<id>`.
+
+Ctrl-C or SIGTERM cancels the worker process, ends the open spans with error status, and flushes the JSONL file. One run is active at a time. The fixture transcript is event names and tool results; the capture does not include assistant text. Grok's JSON stdout may arrive in one write at the end of the CLI process. Span rows still follow the OTLP log requests.
+
 ## Sentry
 
 `@tracefleet/telemetry` calls `Sentry.init` when `SENTRY_DSN` is set. Copy [`.env.example`](.env.example) to `.env` and set the DSN. `.env` is gitignored. With no DSN, Sentry stays disabled.
@@ -135,7 +159,7 @@ Roadmap and status are tracked on the [Tracefleet project board](https://github.
 
 ## Security
 
-See [SECURITY.md](SECURITY.md). `pnpm replay` does not open a listen socket. Do not commit secrets or identity attributes.
+See [SECURITY.md](SECURITY.md). `pnpm replay` does not open a listen socket. `pnpm live` listens on `127.0.0.1` only. OTLP export stays off unless you set an endpoint. Do not commit secrets or identity attributes.
 
 ## License
 

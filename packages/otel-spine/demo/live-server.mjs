@@ -1,0 +1,803 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
+import http from "node:http";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { decodeExportLogs } from "../src/decode-logs.js";
+import { configuredOtlpEndpoint, createExporter } from "../src/export.js";
+import { publicAttributes } from "../src/identity.js";
+import { considerTime, createGrokSession, openSpan, openWorkerSpan, traceEnv } from "../src/index.js";
+import { enclose } from "../src/spans.js";
+import { assertLoopback, assertOutsideRepo, tracefleetStateDir } from "./paths.mjs";
+
+export const DEFAULT_LOG_PORT = 0;
+export const DEFAULT_LIVE_PORT = 8790;
+const OUTPUT_LIMIT = 64000;
+const LOG_LIMIT = 8 * 1024 * 1024;
+const VISIBLE_KEYS = [
+  "gen_ai.operation.name",
+  "gen_ai.agent.name",
+  "gen_ai.request.model",
+  "gen_ai.tool.name",
+  "gen_ai.tool.call.id",
+  "gen_ai.usage.input_tokens",
+  "gen_ai.usage.output_tokens",
+  "tracefleet.delegated_to",
+  "tracefleet.delegated_by",
+  "tracefleet.session.id",
+  "tracefleet.prompt.id",
+];
+
+const page = readFileSync(fileURLToPath(new URL("./live.html", import.meta.url)));
+const fixtureWorker = fileURLToPath(new URL("./fixture-worker.mjs", import.meta.url));
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function yieldNow() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function whole(value, name, max) {
+  if (value == null || value === "") return undefined;
+  const text = String(value).trim();
+  if (!/^\d+$/.test(text)) throw new Error(`bad ${name}`);
+  const number = Number(text);
+  if (number > max) throw new Error(`bad ${name}`);
+  return number;
+}
+
+function grokOnPath(env) {
+  const entries = String(env.PATH || "").split(":");
+  for (const dir of entries) {
+    if (!dir) continue;
+    try {
+      accessSync(join(dir, "grok"), constants.X_OK);
+      return true;
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
+function resolveBackend(requested, env) {
+  const choice = requested == null || requested === "" ? env.TRACEFLEET_LIVE_BACKEND : requested;
+  if (choice == null || choice === "") return grokOnPath(env) ? "grok" : "fixture";
+  if (choice === "grok" || choice === "fixture") return choice;
+  throw new Error("backend must be grok or fixture");
+}
+
+function resolveGap(value, env) {
+  const raw = value == null || value === "" ? env.TRACEFLEET_FIXTURE_GAP_MS : value;
+  return whole(raw, "fixture gap", 600000) ?? null;
+}
+
+function resolveEndpoint(options, env) {
+  if (Object.prototype.hasOwnProperty.call(options, "otlpEndpoint")) {
+    if (options.otlpEndpoint == null) return null;
+    if (typeof options.otlpEndpoint !== "string" || !options.otlpEndpoint.trim()) return null;
+    return options.otlpEndpoint.trim();
+  }
+  return configuredOtlpEndpoint(env);
+}
+
+export function grafanaTraceUrl(traceId) {
+  return `http://127.0.0.1:3001/d/tracefleet-replay?var-traceId=${traceId}`;
+}
+
+function randomIds() {
+  const used = new Set();
+  function take(bytes) {
+    let value = "";
+    do {
+      value = randomBytes(bytes).toString("hex");
+    } while (used.has(value) || /^0+$/.test(value));
+    used.add(value);
+    return value;
+  }
+  return {
+    traceId() {
+      return take(16);
+    },
+    spanId() {
+      return take(8);
+    },
+  };
+}
+
+function durationMs(span) {
+  if (span.startTimeUnixNano == null || span.endTimeUnixNano == null) return null;
+  const start = BigInt(span.startTimeUnixNano);
+  const end = BigInt(span.endTimeUnixNano);
+  if (end < start) return 0;
+  return Number((end - start) / 1000000n);
+}
+
+function spanView(span, spans) {
+  const parent = spans.find((item) => item.spanId === span.parentSpanId);
+  const source = publicAttributes(span.attributes);
+  const attributes = {};
+  for (const key of VISIBLE_KEYS) {
+    if (source[key] !== undefined) attributes[key] = source[key];
+  }
+  return {
+    traceId: span.traceId,
+    spanId: span.spanId,
+    parentSpanId: span.parentSpanId,
+    parentName: parent ? parent.name : null,
+    name: span.name,
+    status: span.status?.code || "running",
+    statusMessage: span.status?.message || null,
+    durationMs: durationMs(span),
+    attributes,
+  };
+}
+
+function createQueue() {
+  const items = [];
+  let waiter = null;
+  let closed = false;
+  return {
+    push(item) {
+      items.push(item);
+      if (waiter) {
+        const resolve = waiter;
+        waiter = null;
+        resolve();
+      }
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      if (waiter) {
+        const resolve = waiter;
+        waiter = null;
+        resolve();
+      }
+    },
+    async next() {
+      while (items.length === 0 && !closed) {
+        await new Promise((resolve) => {
+          waiter = resolve;
+        });
+      }
+      if (items.length === 0) return null;
+      return items.shift();
+    },
+  };
+}
+
+function signalGroup(child, signal) {
+  if (!child?.pid) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      return;
+    }
+  }
+}
+
+function childClosed(child) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (code) => {
+      if (settled) return;
+      settled = true;
+      resolve(code);
+    };
+    child.once("error", () => finish(null));
+    child.once("close", (code) => finish(code));
+  });
+}
+
+function postOrder(spans) {
+  const ids = new Set(spans.map((span) => span.spanId));
+  const children = new Map();
+  for (const span of spans) {
+    const key = span.parentSpanId && ids.has(span.parentSpanId) ? span.parentSpanId : "";
+    const list = children.get(key) ?? [];
+    list.push(span);
+    children.set(key, list);
+  }
+  const out = [];
+  const seen = new Set();
+  function walk(span) {
+    if (seen.has(span)) return;
+    seen.add(span);
+    for (const child of children.get(span.spanId) ?? []) walk(child);
+    out.push(span);
+  }
+  for (const span of children.get("") ?? []) walk(span);
+  for (const span of spans) walk(span);
+  return out;
+}
+
+function bind(server, port) {
+  return new Promise((resolve, reject) => {
+    const onError = (error) => {
+      server.removeListener("listening", onListen);
+      reject(error);
+    };
+    const onListen = () => {
+      server.removeListener("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListen);
+    server.listen(port, "127.0.0.1");
+  });
+}
+
+async function listen(server, port, fallback) {
+  try {
+    await bind(server, port);
+  } catch (error) {
+    if (error && error.code === "EADDRINUSE" && fallback && port !== 0) {
+      await bind(server, 0);
+      return;
+    }
+    throw error;
+  }
+}
+
+function closeServer(server) {
+  return new Promise((resolve) => {
+    try {
+      if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+      server.close(() => resolve());
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function readLimited(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(Object.assign(new Error("body too large"), { status: 400 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+function httpError(status, message) {
+  return Object.assign(new Error(message), { status });
+}
+
+export async function startLive(options = {}) {
+  const env = options.env ?? process.env;
+  const exportEndpoint = resolveEndpoint(options, env);
+  if (exportEndpoint) assertLoopback(exportEndpoint);
+  const stateDir = assertOutsideRepo(options.stateDir ?? tracefleetStateDir(env));
+  const backend = resolveBackend(options.backend, env);
+  const gapMs = resolveGap(options.fixtureGapMs, env);
+  const livePort = whole(options.port ?? env.TRACEFLEET_LIVE_PORT, "port", 65535) ?? DEFAULT_LIVE_PORT;
+  const logRequest = whole(options.logPort ?? env.TRACEFLEET_LOG_PORT, "log port", 65535) ?? DEFAULT_LOG_PORT;
+  const grokAvailable = grokOnPath(env);
+  const runs = [];
+  const clients = new Set();
+  const children = new Set();
+  let active = null;
+  let shuttingDown = false;
+  let grokSink = null;
+
+  function frame(payload) {
+    return `data: ${JSON.stringify(payload)}\n\n`;
+  }
+
+  function emit(payload) {
+    const body = frame(payload);
+    for (const res of clients) {
+      try {
+        res.write(body);
+      } catch {
+        clients.delete(res);
+      }
+    }
+  }
+
+  function runEvent(run) {
+    return {
+      type: "run",
+      runId: run.id,
+      traceId: run.traceId,
+      prompt: run.prompt,
+      backend: run.backend,
+      status: run.status,
+      grafanaUrl: exportEndpoint ? grafanaTraceUrl(run.traceId) : null,
+    };
+  }
+
+  function publish(run, spans) {
+    const seen = new Set();
+    for (const span of spans) {
+      if (!span || seen.has(span)) continue;
+      seen.add(span);
+      emit({ type: "span", runId: run.id, span: spanView(span, run.spans) });
+    }
+  }
+
+  function emitOutput(run, text) {
+    if (!text) return;
+    const room = OUTPUT_LIMIT - run.output.length;
+    if (room <= 0) return;
+    const slice = text.slice(0, room);
+    run.output += slice;
+    emit({ type: "output", runId: run.id, text: slice });
+  }
+
+  function transcript(record) {
+    if (record.eventName === "grok_code.model_switched") {
+      const model = record.attributes?.to_model;
+      return typeof model === "string" && model ? `model ${model}\n` : null;
+    }
+    if (record.eventName === "grok_code.tool_result") {
+      const tool = typeof record.attributes?.tool_name === "string" ? record.attributes.tool_name : "tool";
+      const ok = record.attributes?.success === false ? "error" : "ok";
+      return `${tool} ${ok}\n`;
+    }
+    if (record.eventName === "grok_code.assistant_response") return "assistant response\n";
+    return null;
+  }
+
+  function markClosed(span) {
+    if (span.status?.code === "error") return;
+    const names = new Set((span.events ?? []).map((event) => event.name));
+    if (span.kind === "tool" && names.has("grok_code.tool_result")) span.status = { code: "ok" };
+    if (span.kind === "llm" && names.has("grok_code.assistant_response")) span.status = { code: "ok" };
+    if (span.kind === "agent" && names.has("grok_code.session_end")) span.status = { code: "ok" };
+  }
+
+  function note(run, record) {
+    run.sawRecord = true;
+    if (record.sessionId) {
+      if (!run.worker.attributes["tracefleet.session.id"]) {
+        run.worker.attributes["tracefleet.session.id"] = record.sessionId;
+      }
+      if (!run.delegation.attributes["tracefleet.session.id"]) {
+        run.delegation.attributes["tracefleet.session.id"] = record.sessionId;
+      }
+    }
+    if (record.resource && !run.resource) run.resource = publicAttributes(record.resource);
+    const applied = run.session.apply(record);
+    for (const fresh of applied.opened) run.spans.push(fresh);
+    const llms = run.spans.filter((span) => span.kind === "llm");
+    for (const llm of llms) {
+      enclose(llm, run.spans.filter((span) => span.parentSpanId === llm.spanId));
+    }
+    enclose(run.worker, run.spans.filter((span) => span.parentSpanId === run.worker.spanId));
+    considerTime(run.root, run.worker.startTimeUnixNano);
+    considerTime(run.root, run.worker.endTimeUnixNano);
+    considerTime(run.delegation, run.worker.startTimeUnixNano);
+    considerTime(run.delegation, run.worker.endTimeUnixNano);
+    markClosed(applied.span);
+    for (const fresh of applied.opened) markClosed(fresh);
+    publish(run, [run.root, run.delegation, run.worker, ...applied.opened, applied.span]);
+    const line = transcript(record);
+    if (line) emitOutput(run, line);
+  }
+
+  async function consume(run, queue) {
+    while (!run.cancelled) {
+      const record = await queue.next();
+      if (!record) break;
+      if (record.bad) throw new Error("bad worker record");
+      note(run, record);
+      await yieldNow();
+    }
+  }
+
+  function cancel(run) {
+    if (run.cancelled) return;
+    run.cancelled = true;
+    run.abort.abort();
+    const child = run.child;
+    if (child && child.exitCode == null && !child.signalCode) {
+      signalGroup(child, "SIGTERM");
+      const timer = setTimeout(() => {
+        if (child.exitCode == null && !child.signalCode) signalGroup(child, "SIGKILL");
+      }, 400);
+      child.once("close", () => clearTimeout(timer));
+    }
+    run.queue?.close();
+  }
+
+  function arm(run, child) {
+    run.child = child;
+    children.add(child);
+    child.once("close", () => children.delete(child));
+    child.on("error", () => {});
+  }
+
+  function finalizeTree(run) {
+    if (run.session && !run.sessionFinished) {
+      run.session.finish();
+      run.sessionFinished = true;
+    }
+    if (run.worker?.startTimeUnixNano != null) {
+      run.root.startTimeUnixNano = run.worker.startTimeUnixNano;
+      run.root.endTimeUnixNano = run.worker.endTimeUnixNano;
+      run.delegation.startTimeUnixNano = run.worker.startTimeUnixNano;
+      run.delegation.endTimeUnixNano = run.worker.endTimeUnixNano;
+    }
+    if (run.resource) {
+      for (const span of run.spans) span.resource = run.resource;
+    }
+  }
+
+  async function finish(run, status, message) {
+    if (run.finished) return;
+    run.finished = true;
+    run.status = status;
+    try {
+      finalizeTree(run);
+      if (run.exporter && !run.exported) {
+        run.exported = true;
+        const code = status === "done" ? "ok" : "error";
+        for (const span of postOrder(run.spans)) {
+          span.status = code === "error" ? { code, ...(message ? { message } : {}) } : { code: "ok" };
+          run.exporter.exportSpan(span);
+        }
+        await run.exporter.flush();
+      }
+    } catch {
+      run.status = status === "done" ? "error" : status;
+    }
+    publish(run, run.spans);
+    emit(runEvent(run));
+  }
+
+  async function driveFixture(run) {
+    const queue = createQueue();
+    run.queue = queue;
+    const childEnv = traceEnv(run.delegation, env);
+    if (gapMs == null) delete childEnv.TRACEFLEET_FIXTURE_GAP_MS;
+    else childEnv.TRACEFLEET_FIXTURE_GAP_MS = String(gapMs);
+    const child = spawn(process.execPath, [fixtureWorker], {
+      env: childEnv,
+      cwd: run.dir,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    arm(run, child);
+    const consuming = consume(run, queue);
+    const reader = createInterface({ input: child.stdout });
+    const readerDone = new Promise((resolve) => reader.once("close", resolve));
+    reader.on("line", (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        queue.push(JSON.parse(trimmed));
+      } catch {
+        queue.push({ bad: true });
+      }
+    });
+    child.stderr.on("data", (chunk) => emitOutput(run, chunk.toString("utf8")));
+    const exitCode = await childClosed(child);
+    await readerDone;
+    queue.close();
+    await consuming;
+    if (run.cancelled) return { cancelled: true };
+    if (exitCode !== 0) return { error: `fixture worker exited ${exitCode ?? "error"}` };
+    return {};
+  }
+
+  async function driveGrok(run) {
+    const queue = createQueue();
+    run.queue = queue;
+    const childEnv = traceEnv(run.delegation, env);
+    childEnv.GROK_EXTERNAL_OTEL = "1";
+    childEnv.OTEL_LOGS_EXPORTER = "otlp";
+    childEnv.OTEL_METRICS_EXPORTER = "otlp";
+    childEnv.OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf";
+    childEnv.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${logs.address().port}`;
+    const ws = join(run.dir, "ws");
+    mkdirSync(ws, { recursive: true });
+    grokSink = (records) => {
+      if (run.cancelled) return;
+      for (const record of records) queue.push(record);
+    };
+    const child = spawn("grok", [
+      "--always-approve",
+      "--output-format",
+      "json",
+      "--cwd",
+      ws,
+      "-p",
+      run.prompt,
+    ], {
+      env: childEnv,
+      cwd: run.dir,
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    arm(run, child);
+    const consuming = consume(run, queue);
+    child.stdout.on("data", (chunk) => emitOutput(run, chunk.toString("utf8")));
+    child.stderr.on("data", (chunk) => emitOutput(run, chunk.toString("utf8")));
+    let exitCode = null;
+    try {
+      exitCode = await childClosed(child);
+      if (!run.cancelled && exitCode === 0) {
+        await Promise.race([
+          delay(1500),
+          new Promise((resolve) => run.abort.signal.addEventListener("abort", resolve, { once: true })),
+        ]);
+      }
+    } finally {
+      grokSink = null;
+      queue.close();
+    }
+    await consuming;
+    if (run.cancelled) return { cancelled: true };
+    if (exitCode !== 0) return { error: exitCode == null ? "grok failed to start" : `grok exited ${exitCode}` };
+    if (!run.sawRecord) return { error: "grok produced no log records" };
+    return {};
+  }
+
+  function createRun(parsed) {
+    const ids = randomIds();
+    const root = openSpan({
+      kind: "agent",
+      spec: { agentName: "chief-of-staff" },
+      ids,
+      attributes: { "tracefleet.delegated_to": "worker" },
+    });
+    const delegation = openSpan({
+      parent: root,
+      kind: "subagent",
+      spec: { agentName: "worker" },
+      ids,
+      attributes: { "tracefleet.delegated_by": "chief-of-staff" },
+      traceState: "tracefleet=delegator:chief-of-staff",
+    });
+    const opened = openWorkerSpan({ ids, parentEnv: traceEnv(delegation, {}) });
+    return {
+      id: randomBytes(8).toString("hex"),
+      prompt: parsed.prompt,
+      backend: parsed.backend,
+      status: "running",
+      cancelled: false,
+      abort: new AbortController(),
+      root,
+      delegation,
+      worker: opened.agent,
+      traceId: root.traceId,
+      spans: [root, delegation, opened.agent],
+      session: createGrokSession(opened.agent, opened.ids),
+      output: "",
+      sawRecord: false,
+      child: null,
+      queue: null,
+    };
+  }
+
+  function prepare(run) {
+    run.dir = assertOutsideRepo(join(stateDir, "live", run.id));
+    mkdirSync(run.dir, { recursive: true });
+    run.exporter = createExporter({
+      jsonlPath: join(run.dir, "spans.jsonl"),
+      otlpEndpoint: exportEndpoint,
+      otlpTimeoutMs: 1000,
+    });
+  }
+
+  async function execute(run) {
+    try {
+      if (shuttingDown) {
+        await finish(run, "cancelled", "cancelled");
+        return;
+      }
+      prepare(run);
+      emit(runEvent(run));
+      publish(run, run.spans);
+      emitOutput(run, `${run.prompt}\n`);
+      const outcome = run.backend === "fixture" ? await driveFixture(run) : await driveGrok(run);
+      if (run.cancelled || outcome.cancelled) await finish(run, "cancelled", "cancelled");
+      else if (outcome.error) await finish(run, "error", outcome.error);
+      else await finish(run, "done");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await finish(run, run.cancelled ? "cancelled" : "error", run.cancelled ? "cancelled" : message);
+    } finally {
+      if (active === run) active = null;
+    }
+  }
+
+  function parseRun(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw httpError(400, "json object required");
+    const prompt = typeof value.prompt === "string" ? value.prompt.trim() : "";
+    if (!prompt) throw httpError(400, "prompt required");
+    if (prompt.length > 8000) throw httpError(400, "prompt too long");
+    let chosen = backend;
+    if (value.backend != null && value.backend !== "") {
+      if (value.backend !== "grok" && value.backend !== "fixture") throw httpError(400, "backend must be grok or fixture");
+      chosen = value.backend;
+    }
+    return { prompt, backend: chosen };
+  }
+
+  function sendJson(res, status, body) {
+    const payload = JSON.stringify(body);
+    res.writeHead(status, {
+      "content-type": "application/json; charset=utf-8",
+      "content-length": Buffer.byteLength(payload),
+    });
+    res.end(payload);
+  }
+
+  const logs = http.createServer(async (req, res) => {
+    try {
+      const body = await readLimited(req, LOG_LIMIT);
+      if (req.url === "/v1/logs" && grokSink) {
+        let records = [];
+        try {
+          records = decodeExportLogs(body);
+        } catch {
+          records = [];
+        }
+        records.sort((left, right) => (left.sequence ?? 0) - (right.sequence ?? 0));
+        grokSink(records);
+      }
+      const type = req.headers["content-type"] || "application/json";
+      res.writeHead(200, { "content-type": String(type) });
+      res.end(String(type).includes("json") ? "{}" : "");
+    } catch {
+      if (!res.headersSent) res.writeHead(400);
+      res.end();
+    }
+  });
+
+  const web = http.createServer(async (req, res) => {
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    try {
+      if (req.method === "GET" && url.pathname === "/") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": page.length });
+        res.end(page);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/health") {
+        sendJson(res, 200, {
+          address: web.address()?.address || "127.0.0.1",
+          port: web.address()?.port,
+          logPort: logs.address()?.port,
+          backend,
+          grokOnPath: grokAvailable,
+          workers: [...children].filter((child) => child.pid && child.exitCode == null && !child.signalCode).map((child) => child.pid),
+        });
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/events") {
+        req.socket.setTimeout(0);
+        req.socket.setNoDelay(true);
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+        });
+        res.write(": ok\n\n");
+        clients.add(res);
+        res.write(frame({
+          type: "hello",
+          backend,
+          grokOnPath: grokAvailable,
+          address: "127.0.0.1",
+          port: web.address().port,
+          logPort: logs.address().port,
+          export: Boolean(exportEndpoint),
+        }));
+        res.write(frame({
+          type: "snapshot",
+          runs: runs.map((run) => ({
+            ...runEvent(run),
+            output: run.output,
+            spans: run.spans.map((span) => spanView(span, run.spans)),
+          })),
+        }));
+        const beat = setInterval(() => {
+          try {
+            res.write(": ping\n\n");
+          } catch {
+            clearInterval(beat);
+          }
+        }, 15000);
+        beat.unref();
+        res.on("close", () => {
+          clearInterval(beat);
+          clients.delete(res);
+        });
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/runs") {
+        const text = (await readLimited(req, 65536)).toString("utf8");
+        let parsed;
+        try {
+          parsed = parseRun(text ? JSON.parse(text) : {});
+        } catch (error) {
+          if (error instanceof SyntaxError) throw httpError(400, "invalid json");
+          throw error;
+        }
+        if (shuttingDown || active) {
+          sendJson(res, shuttingDown ? 503 : 409, { error: shuttingDown ? "shutting down" : "a run is already in progress" });
+          return;
+        }
+        const run = createRun(parsed);
+        runs.push(run);
+        active = run;
+        run.done = execute(run);
+        sendJson(res, 202, { runId: run.id, traceId: run.traceId, backend: run.backend });
+        return;
+      }
+      sendJson(res, 404, { error: "not found" });
+    } catch (error) {
+      const status = error.status || 500;
+      if (!res.headersSent) sendJson(res, status, { error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  web.requestTimeout = 0;
+  web.timeout = 0;
+  logs.requestTimeout = 0;
+  logs.timeout = 0;
+
+  try {
+    await listen(logs, logRequest, false);
+    await listen(web, livePort, true);
+  } catch (error) {
+    await closeServer(logs);
+    await closeServer(web);
+    throw error;
+  }
+
+  let shutting = null;
+  async function shutdown() {
+    if (shutting) return shutting;
+    shutting = (async () => {
+      shuttingDown = true;
+      for (const run of runs) {
+        if (run.status === "running") cancel(run);
+      }
+      await Promise.all(runs.filter((run) => run.done).map((run) => run.done.catch(() => {})));
+      for (const run of runs) {
+        if (run.status === "running") cancel(run);
+      }
+      await Promise.all(runs.filter((run) => run.done).map((run) => run.done.catch(() => {})));
+      for (const child of [...children]) signalGroup(child, "SIGKILL");
+      for (const res of clients) {
+        try {
+          res.end();
+        } catch {
+          continue;
+        }
+      }
+      clients.clear();
+      await closeServer(web);
+      await closeServer(logs);
+    })();
+    return shutting;
+  }
+
+  return {
+    port: web.address().port,
+    logPort: logs.address().port,
+    address: web.address().address,
+    backend,
+    url: `http://127.0.0.1:${web.address().port}/`,
+    shutdown,
+  };
+}

@@ -1,0 +1,384 @@
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { DEFAULT_LOG_PORT, grafanaTraceUrl, startLive } from "../demo/live-server.mjs";
+
+const packageDir = dirname(fileURLToPath(new URL(".", import.meta.url)));
+const liveScript = join(packageDir, "demo", "live.mjs");
+const chain = [
+  "invoke_agent chief-of-staff",
+  "subagent worker",
+  "invoke_agent worker",
+  "chat grok-4.7",
+  "execute_tool run_terminal_command",
+];
+
+function needles() {
+  return [
+    ["user", "email"].join("."),
+    ["team", "id"].join("."),
+    ["user", "id"].join("."),
+  ];
+}
+
+function assertClean(label, text) {
+  for (const needle of needles()) {
+    assert.equal(text.includes(needle), false, `${label} leaked an identity attribute`);
+  }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function fixturePids() {
+  const found = [];
+  let entries = [];
+  try {
+    entries = readdirSync("/proc");
+  } catch {
+    return found;
+  }
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue;
+    try {
+      const cmd = readFileSync(join("/proc", entry, "cmdline"), "utf8");
+      if (cmd.includes("fixture-worker.mjs")) found.push(Number(entry));
+    } catch {
+      continue;
+    }
+  }
+  return found;
+}
+
+function walkJsonl(dir, out = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) walkJsonl(full, out);
+    else if (entry.name === "spans.jsonl") out.push(full);
+  }
+  return out;
+}
+
+function listen(handler) {
+  const server = http.createServer(handler);
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
+function close(server) {
+  if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+function sseParser(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  const pending = [];
+  let reads = 0;
+  return {
+    reads() {
+      return reads;
+    },
+    async next() {
+      while (pending.length === 0) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("sse closed");
+        reads += 1;
+        buf += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) >= 0) {
+          const raw = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          const line = raw.split("\n").find((item) => item.startsWith("data: "));
+          if (!line) continue;
+          pending.push(JSON.parse(line.slice("data: ".length)));
+        }
+      }
+      return pending.shift();
+    },
+    cancel() {
+      return reader.cancel();
+    },
+  };
+}
+
+function walkChain(spans) {
+  const roots = spans.filter((span) => !span.parentSpanId);
+  assert.equal(roots.length, 1);
+  const names = [];
+  let current = roots[0];
+  const seen = new Set();
+  while (current) {
+    assert.equal(seen.has(current.spanId), false);
+    seen.add(current.spanId);
+    names.push(current);
+    const children = spans.filter((span) => span.parentSpanId === current.spanId);
+    assert.ok(children.length <= 1, current.name);
+    current = children[0];
+  }
+  assert.equal(seen.size, spans.length);
+  return names;
+}
+
+test("the grok log receiver does not default to 4318", () => {
+  assert.equal(DEFAULT_LOG_PORT, 0);
+  assert.notEqual(DEFAULT_LOG_PORT, 4318);
+});
+
+test("a non-loopback export endpoint is rejected", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-reject-"));
+  try {
+    await assert.rejects(
+      () => startLive({
+        port: 0,
+        stateDir,
+        backend: "fixture",
+        otlpEndpoint: "http://example.com/v1/traces",
+      }),
+      /loopback/,
+    );
+    await assert.rejects(
+      () => startLive({
+        port: 0,
+        stateDir,
+        backend: "fixture",
+        env: { ...process.env, TRACEFLEET_OTLP_ENDPOINT: "http://8.8.8.8/v1/traces" },
+      }),
+      /loopback/,
+    );
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("a state directory inside the repo is rejected", async () => {
+  await assert.rejects(
+    () => startLive({
+      port: 0,
+      stateDir: packageDir,
+      backend: "fixture",
+      otlpEndpoint: null,
+    }),
+    /refusing to write inside the repo/,
+  );
+});
+
+test("fixture runs stream a nested trace and export each span to loopback", { timeout: 20000 }, async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-"));
+  const bodies = [];
+  const sink = await listen((req, res) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      bodies.push(Buffer.concat(chunks).toString("utf8"));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end("{}");
+    });
+  });
+  const sinkPort = sink.address().port;
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      logPort: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureGapMs: 40,
+      otlpEndpoint: `http://127.0.0.1:${sinkPort}/v1/traces`,
+    });
+    assert.equal(live.address, "127.0.0.1");
+    assert.notEqual(live.logPort, 4318);
+    const page = await fetch(live.url);
+    const html = await page.text();
+    assert.equal(page.status, 200);
+    assert.match(html, />Run</);
+    assert.match(html, /fixture/);
+    const health = await fetch(`${live.url}health`).then((response) => response.json());
+    assert.equal(health.address, "127.0.0.1");
+    assert.equal(health.backend, "fixture");
+    assert.notEqual(health.logPort, 4318);
+
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    assert.equal(hello.backend, "fixture");
+    assert.equal(hello.export, true);
+    assert.notEqual(hello.logPort, 4318);
+
+    const traces = [];
+    let seen = JSON.stringify(hello);
+    for (const prompt of ["echo tracefleet-demo", "second trace"]) {
+      const readsAtStart = parser.reads();
+      const posted = await fetch(`${live.url}runs`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt, backend: "fixture" }),
+      });
+      const body = await posted.json();
+      assert.equal(posted.status, 202, JSON.stringify(body));
+      const spans = new Map();
+      let output = "";
+      let terminal = null;
+      let spanEvents = 0;
+      let firstSpanRead = null;
+      while (!terminal) {
+        const msg = await parser.next();
+        seen += JSON.stringify(msg);
+        if (msg.type === "hello" || msg.type === "snapshot") continue;
+        if (msg.type === "span" && msg.runId === body.runId) {
+          spans.set(msg.span.spanId, msg.span);
+          spanEvents += 1;
+          if (firstSpanRead == null) firstSpanRead = parser.reads();
+        }
+        if (msg.type === "output" && msg.runId === body.runId) output += msg.text;
+        if (msg.type === "run" && msg.runId === body.runId && msg.status !== "running") {
+          terminal = msg;
+          assert.ok(spanEvents > 1, `span events before completion: ${spanEvents}`);
+          assert.ok(parser.reads() > firstSpanRead, "span events arrived in an earlier read than completion");
+          assert.ok(parser.reads() > readsAtStart);
+        }
+      }
+      assert.equal(terminal.status, "done");
+      assert.equal(terminal.traceId, body.traceId);
+      assert.equal(terminal.grafanaUrl, grafanaTraceUrl(terminal.traceId));
+      assert.match(output, new RegExp(prompt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+      assert.match(output, /run_terminal_command ok/);
+      const rows = walkChain([...spans.values()]);
+      assert.deepEqual(rows.map((span) => span.name), chain);
+      for (const span of rows) {
+        assert.equal(span.traceId, terminal.traceId);
+        assert.equal(span.status, "ok");
+      }
+      let parent = null;
+      for (const span of rows) {
+        assert.equal(span.parentSpanId, parent ? parent.spanId : null);
+        assert.equal(span.parentName, parent ? parent.name : null);
+        parent = span;
+      }
+      assert.equal(rows.at(-1).attributes["gen_ai.tool.name"], "run_terminal_command");
+      traces.push(terminal.traceId);
+    }
+    assert.equal(new Set(traces).size, 2);
+
+    const posted = bodies.map((text) => JSON.parse(text));
+    const exported = posted.map((item) => item.resourceSpans[0].scopeSpans[0].spans[0]);
+    for (const traceId of traces) {
+      const mine = exported.filter((span) => span.traceId === traceId);
+      assert.equal(mine.length, chain.length);
+      assert.deepEqual(mine.map((span) => span.name).sort(), [...chain].sort());
+    }
+    const raw = [
+      html,
+      seen,
+      JSON.stringify(traces),
+      bodies.join("\n"),
+      ...walkJsonl(stateDir).map((file) => readFileSync(file, "utf8")),
+    ].join("\n");
+    assertClean("live output", raw);
+    const files = walkJsonl(stateDir);
+    assert.equal(files.length, 2);
+    for (const file of files) {
+      assert.equal(statSync(file).mode & 0o077, 0);
+      const lines = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      assert.equal(lines.length, chain.length);
+      assert.equal(new Set(lines.map((line) => line.traceId)).size, 1);
+      assert.equal(lines.every((line) => line.status.code === "ok"), true);
+    }
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (live) await live.shutdown();
+    await close(sink);
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("SIGTERM during a fixture run leaves no worker and records an error", { timeout: 15000 }, async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-stop-"));
+  const env = { ...process.env, TRACEFLEET_STATE_DIR: stateDir };
+  delete env.TRACEFLEET_OTLP_ENDPOINT;
+  delete env.TRACEFLEET_LOG_PORT;
+  delete env.TRACEFLEET_LIVE_BACKEND;
+  delete env.TRACEFLEET_FIXTURE_GAP_MS;
+  const child = spawn(process.execPath, [
+    liveScript,
+    "--port",
+    "0",
+    "--backend",
+    "fixture",
+    "--fixture-gap-ms",
+    "8000",
+  ], {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk.toString("utf8");
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk.toString("utf8");
+  });
+  try {
+    let port = null;
+    for (let i = 0; i < 50 && port == null; i += 1) {
+      const match = /listening 127\.0\.0\.1:(\d+)/.exec(output);
+      if (match) port = Number(match[1]);
+      else await delay(20);
+    }
+    assert.ok(port, output);
+    const posted = await fetch(`http://127.0.0.1:${port}/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "cancel me", backend: "fixture" }),
+    });
+    assert.equal(posted.status, 202, await posted.text());
+    let worker = null;
+    for (let i = 0; i < 50 && worker == null; i += 1) {
+      const health = await fetch(`http://127.0.0.1:${port}/health`).then((response) => response.json());
+      if (health.workers.length > 0) worker = health.workers[0];
+      else await delay(20);
+    }
+    assert.ok(worker, output);
+    assert.equal(alive(worker), true);
+    assert.ok(fixturePids().includes(worker));
+    child.kill("SIGTERM");
+    const code = await new Promise((resolve) => child.once("exit", resolve));
+    assert.equal(code, 0, output);
+    for (let i = 0; i < 20 && (alive(worker) || fixturePids().length > 0); i += 1) {
+      await delay(50);
+    }
+    assert.equal(alive(worker), false);
+    assert.equal(fixturePids().includes(worker), false);
+    const files = walkJsonl(stateDir);
+    assert.equal(files.length, 1);
+    const text = readFileSync(files[0], "utf8");
+    assert.match(text, /"code":"error"/);
+    assert.match(text, /cancelled/);
+    assertClean("cancelled jsonl", text);
+  } finally {
+    if (child.exitCode == null && !child.signalCode) child.kill("SIGKILL");
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});

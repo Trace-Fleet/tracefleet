@@ -37,11 +37,22 @@ export function serializeSpan(span) {
     endTimeUnixNano: span.endTimeUnixNano ?? span.startTimeUnixNano ?? "0",
   };
   if (Object.keys(resource).length > 0) row.resource = resource;
+  const status = otlpStatus(span.status);
+  if (status) row.status = { code: span.status.code, ...(status.message ? { message: status.message } : {}) };
   return row;
+}
+
+function otlpStatus(status) {
+  if (!status || (status.code !== "ok" && status.code !== "error")) return null;
+  return {
+    code: status.code === "error" ? 2 : 1,
+    message: typeof status.message === "string" ? status.message : "",
+  };
 }
 
 function otlpPayload(span) {
   const row = serializeSpan(span);
+  const status = otlpStatus(span.status);
   return {
     resourceSpans: [
       {
@@ -64,6 +75,7 @@ function otlpPayload(span) {
                   name: event.name,
                   attributes: otlpAttributes(event.attributes),
                 })),
+                ...(status ? { status } : {}),
               },
             ],
           },

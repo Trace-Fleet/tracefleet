@@ -8,6 +8,7 @@
     "check": "pnpm -r run check",
     "test": "pnpm -r run test && node --test tools/check-comments.test.js && bash .claude/hooks/auto-index-brain.test.sh && sh adapters/backlog.test.sh && node --test ops/bin/xdg-open.test.js ops/bin/noodle-tracefleet.test.js",
     "smoke": "pnpm --filter @tracefleet/telemetry run smoke",
-    "replay": "pnpm --filter @tracefleet/otel-spine run replay"
+    "replay": "pnpm --filter @tracefleet/otel-spine run replay",
+    "live": "node packages/otel-spine/demo/live.mjs"
   }
 }

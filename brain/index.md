@@ -2,6 +2,7 @@
 
 ## Codebase
 - [[codebase/grok-native-otel]]
+- [[codebase/live-demo]]
 - [[codebase/local-grafana-replay]]
 - [[codebase/noodle-stop]]
 
