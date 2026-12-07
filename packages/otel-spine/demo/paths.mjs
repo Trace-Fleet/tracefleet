@@ -1,0 +1,39 @@
+import { homedir } from "node:os";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const demoDir = fileURLToPath(new URL(".", import.meta.url));
+
+export const repoRoot = resolve(demoDir, "../../..");
+
+export function tracefleetStateDir(env = process.env) {
+  if (env.TRACEFLEET_STATE_DIR) return resolve(env.TRACEFLEET_STATE_DIR);
+  const home = env.HOME || homedir();
+  const base = env.XDG_STATE_HOME ? resolve(env.XDG_STATE_HOME) : join(home, ".local", "state");
+  return join(base, "tracefleet");
+}
+
+export function assertOutsideRepo(dir) {
+  const abs = resolve(dir);
+  const rel = relative(repoRoot, abs);
+  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
+    throw new Error(`refusing to write inside the repo: ${abs}`);
+  }
+  return abs;
+}
+
+export function assertLoopback(endpoint) {
+  let url;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new Error(`bad endpoint: ${endpoint}`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`endpoint must be http(s): ${endpoint}`);
+  }
+  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+    throw new Error(`endpoint must be loopback: ${endpoint}`);
+  }
+  return url;
+}

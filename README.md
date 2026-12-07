@@ -14,7 +14,7 @@ On `main`, `pnpm replay` prints five spans that share one trace id. [packages/ot
 
 The handoff between those processes is a W3C `traceparent` (`00-<32 hex>-<16 hex>-<2 hex>`) plus `tracestate`. See [packages/otel-spine/src/traceparent.js](packages/otel-spine/src/traceparent.js).
 
-[Draft #5](https://github.com/Trace-Fleet/tracefleet/pull/5) pins one captured run in its dashboard file, [tracefleet-replay.json](https://github.com/Trace-Fleet/tracefleet/blob/ffcf5bef2db802245b9c5702c10bf77177a7751f/ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json). That file is not on `main`. Its description calls the demo a 90-second nested replay. The trace id is `c00182b3d004fe45633de82a97d9b21e`. The panel lists the same five span names and a root duration of 8148ms, from a headless grok run on 2026-12-06.
+[ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json](ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json) pins one captured run. Its description calls the demo a 90-second nested replay. The trace id is `c00182b3d004fe45633de82a97d9b21e`. The panel lists the same five span names and a root duration of 8148ms, from a headless grok run on 2026-12-06.
 
 ## How the spine works
 
@@ -65,16 +65,40 @@ and set the DSN. With no DSN, Sentry stays disabled and `pnpm smoke` reports `en
 ## Trace replay
 `pnpm replay` builds a chief-of-staff to worker trace from the scrubbed Grok 1.0.100 log fixture and prints the span tree. It writes a local JSONL file under the system temp directory. It does not call a model. OTLP export stays off unless `TRACEFLEET_OTLP_ENDPOINT` is set to a full traces URL such as `http://127.0.0.1:4318/v1/traces`.
 
+## Local Grafana and Tempo
+
+Grafana 13.3.2 and Tempo 3.1.1 from Arch extra, as user processes, loopback only. The binaries are not vendored and there is no systemd unit. The il00k check rendered trace `c00182b3d004fe45633de82a97d9b21e` (five spans, root duration 8148ms).
+
+```sh
+sudo pacman -S --needed grafana tempo
+ops/bin/tracefleet-observability up
+ops/bin/tracefleet-observability down
+```
+
+`up --foreground` keeps the processes attached to the terminal until Ctrl-C. If a later start does not stay up, that `up` stops every process it already launched and removes the pidfile.
+
+The packaged `/etc/tempo/config.yml` is a Tempo 2.x config and will not start Tempo 3.1.1. The script passes `ops/observability/tempo/tempo.yaml` with `-config.expand-env=true`.
+
+Runtime data, logs, plugins, and Tempo blocks go to `${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet`. When `XDG_STATE_HOME` is unset, the script uses `$HOME/.local/state`. `TRACEFLEET_STATE_DIR` overrides that directory. `GRAFANA_HOMEPATH` defaults to `/usr/share/grafana`.
+
+Grafana listens on http://127.0.0.1:3001 as an anonymous Viewer. Dashboard: http://127.0.0.1:3001/d/tracefleet-replay
+
+Tempo HTTP is http://127.0.0.1:3200, gRPC is 127.0.0.1:9095, and OTLP HTTP is 127.0.0.1:4318.
+
+Load a trace from a directory that contains `spans.jsonl`:
+
+```sh
+node packages/otel-spine/demo/load-spans.mjs /path/to/dir
+```
+
+That posts the spans to `http://127.0.0.1:4318`. The dashboard Trace ID box defaults to `c00182b3d004fe45633de82a97d9b21e`.
+
+`node packages/otel-spine/demo/live-demo.mjs` runs `grok` and writes a new capture under the state directory. Stop Tempo first: the capture binds 127.0.0.1:4318 itself.
+
 ## alias-sync
 `apps/alias-sync` compares the repo master list (`apps/alias-sync/aliases.master`) against
 the live shell aliases and reports drift. It never writes rc files.
 `alias-sync diff` exits 0 when in sync and 1 when there is drift. See [apps/alias-sync/README.md](apps/alias-sync/README.md).
-
-## Local Grafana and Tempo
-
-Not on `main`. This lands in [draft #5](https://github.com/Trace-Fleet/tracefleet/pull/5). That pull request runs Grafana 13.3.2 and Tempo 3.1.1 from Arch extra as user processes, loopback only. It does not vendor the binaries and it does not install a systemd unit. Config, ports, and the load command are in that pull request; they are not copied here.
-
-The dashboard URL in the draft is `http://127.0.0.1:3001/d/tracefleet-replay`. Tempo's OTLP HTTP port in the draft is `127.0.0.1:4318`.
 
 ## Stop
 
@@ -101,7 +125,8 @@ The merge gate is in [CONTRIBUTING.md](CONTRIBUTING.md). Immediately before mark
 | `packages/otel-spine` | Replay spine. No npm runtime dependencies. |
 | `packages/telemetry` | Sentry init. Depends on `@sentry/node`. |
 | `apps/alias-sync` | Report-only alias diff. |
-| `ops/bin`, `ops/systemd` | Browser shim and the noodle user service on `main`. |
+| `ops/bin`, `ops/systemd` | Browser shim, observability run script, and the noodle user service. |
+| `ops/observability` | Loopback Grafana and Tempo configs. The binaries are not vendored. |
 | `adapters` | Noodle backlog scripts. Two match noodle 0.1.5; see [NOTICE.md](NOTICE.md). |
 | `.agents/skills` | Skill files. Most match `potetos-for-everyone` 0.1.0 or brainmaxxing `ec4d8e4`. |
 | `brain` | Notes vault. Principle notes match brainmaxxing except `brain/index.md`. |

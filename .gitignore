@@ -160,6 +160,11 @@ vite.config.ts.timestamp-*
 !.env.example
 .DS_Store
 
+# observability runtime state stays under ${XDG_STATE_HOME:-~/.local/state}/tracefleet
+ops/observability/**/data/
+ops/observability/**/logs/
+ops/observability/**/plugins/
+
 # potetos-for-everyone:begin
 .potetos/
 # potetos-for-everyone:end

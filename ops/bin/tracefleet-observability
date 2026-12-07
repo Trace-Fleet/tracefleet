@@ -1,0 +1,286 @@
+#!/bin/sh
+set -eu
+
+here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+root=$(CDPATH='' cd -- "$here/../.." && pwd)
+grafana_ini=$root/ops/observability/grafana/grafana.ini
+tempo_yaml=$root/ops/observability/tempo/tempo.yaml
+provisioning=$root/ops/observability/grafana/provisioning
+dashboards=$provisioning/dashboards
+homepath=${GRAFANA_HOMEPATH:-/usr/share/grafana}
+
+usage() {
+  printf 'usage: tracefleet-observability up [--foreground] | down\n' >&2
+  exit 2
+}
+
+resolve_state() {
+  raw=${TRACEFLEET_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet}
+  mkdir -p "$raw"
+  CDPATH='' cd -- "$raw" && pwd
+}
+
+prepare_env() {
+  TRACEFLEET_STATE=$(resolve_state)
+  export TRACEFLEET_STATE
+  export TRACEFLEET_PROVISIONING=$provisioning
+  export TRACEFLEET_DASHBOARDS=$dashboards
+  if [ -z "${XDG_STATE_HOME:-}" ]; then
+    XDG_STATE_HOME=$HOME/.local/state
+    export XDG_STATE_HOME
+  fi
+  mkdir -p \
+    "$TRACEFLEET_STATE/grafana/data" \
+    "$TRACEFLEET_STATE/grafana/logs" \
+    "$TRACEFLEET_STATE/grafana/plugins" \
+    "$TRACEFLEET_STATE/tempo/live-store/shutdown-marker" \
+    "$TRACEFLEET_STATE/tempo/live-store/traces" \
+    "$TRACEFLEET_STATE/tempo/scheduler" \
+    "$TRACEFLEET_STATE/tempo/block-builder" \
+    "$TRACEFLEET_STATE/tempo/wal" \
+    "$TRACEFLEET_STATE/tempo/blocks" \
+    "$TRACEFLEET_STATE/run"
+  pid_grafana=$TRACEFLEET_STATE/run/grafana.pid
+  pid_tempo=$TRACEFLEET_STATE/run/tempo.pid
+  log_grafana=$TRACEFLEET_STATE/grafana/logs/server.log
+  log_tempo=$TRACEFLEET_STATE/tempo/tempo.log
+}
+
+require_bin() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    printf 'tracefleet-observability: %s not found; install with: sudo pacman -S --needed grafana tempo\n' "$1" >&2
+    exit 1
+  fi
+}
+
+proc_fields() {
+  target=$1
+  if [ ! -r "/proc/$target/stat" ]; then
+    return 1
+  fi
+  stat=$(cat "/proc/$target/stat")
+  rest=${stat#*)}
+  set -- $rest
+  if [ "$#" -lt 20 ]; then
+    return 1
+  fi
+  proc_state=$1
+  proc_stamp=${20}
+}
+
+proc_start() {
+  proc_fields "$1" || return 1
+  printf '%s\n' "$proc_stamp"
+}
+
+pid_alive() {
+  file=$1
+  if [ ! -f "$file" ]; then
+    return 1
+  fi
+  pid=$(awk '{print $1; exit}' "$file" 2>/dev/null || true)
+  stamp=$(awk '{print $2; exit}' "$file" 2>/dev/null || true)
+  if [ -z "${pid:-}" ] || [ -z "${stamp:-}" ]; then
+    return 1
+  fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    return 1
+  fi
+  now=$(proc_start "$pid" 2>/dev/null || true)
+  [ -n "${now:-}" ] && [ "$now" = "$stamp" ]
+}
+
+stop_pid() {
+  name=$1
+  file=$2
+  if pid_alive "$file"; then
+    kill "$pid" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 20 ]; do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        break
+      fi
+      i=$((i + 1))
+      sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$file"
+  printf '%s stopped\n' "$name"
+}
+
+start_bg() {
+  name=$1
+  pidfile=$2
+  logfile=$3
+  workdir=$4
+  shift 4
+  if pid_alive "$pidfile"; then
+    printf '%s already running\n' "$name"
+    return 1
+  fi
+  rm -f "$pidfile"
+  mkdir -p "$(dirname "$logfile")" "$(dirname "$pidfile")"
+  if [ "${foreground:-0}" -eq 1 ]; then
+    sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
+  else
+    nohup sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
+  fi
+  child=$!
+  inflight=$child
+  if ! proc_fields "$child" 2>/dev/null; then
+    kill "$child" 2>/dev/null || true
+    inflight=
+    printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
+    return 2
+  fi
+  if [ "$proc_state" = "Z" ]; then
+    wait "$child" 2>/dev/null || true
+    inflight=
+    printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
+    return 2
+  fi
+  printf '%s %s\n' "$child" "$proc_stamp" >"$pidfile"
+  sleep "${TRACEFLEET_START_SETTLE:-0.2}"
+  if ! kill -0 "$child" 2>/dev/null || ! proc_fields "$child" 2>/dev/null || [ "$proc_state" = "Z" ]; then
+    wait "$child" 2>/dev/null || true
+    rm -f "$pidfile"
+    inflight=
+    printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
+    return 2
+  fi
+  inflight=
+  return 0
+}
+
+stop_inflight() {
+  if [ -z "${inflight:-}" ]; then
+    return 0
+  fi
+  if kill -0 "$inflight" 2>/dev/null; then
+    kill "$inflight" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 20 ]; do
+      if ! kill -0 "$inflight" 2>/dev/null; then
+        break
+      fi
+      i=$((i + 1))
+      sleep 0.1
+    done
+    if kill -0 "$inflight" 2>/dev/null; then
+      kill -9 "$inflight" 2>/dev/null || true
+    fi
+  fi
+  inflight=
+}
+
+note_start() {
+  if start_bg "$@"; then
+    return 0
+  else
+    code=$?
+  fi
+  if [ "$code" -eq 1 ]; then
+    return 1
+  fi
+  return "$code"
+}
+
+abort_up() {
+  status=$1
+  if [ "$own_grafana" -eq 1 ]; then
+    stop_pid grafana "$pid_grafana"
+  fi
+  if [ "$own_tempo" -eq 1 ]; then
+    stop_pid tempo "$pid_tempo"
+  fi
+  exit "$status"
+}
+
+cmd_up() {
+  foreground=$1
+  require_bin grafana
+  require_bin tempo
+  if [ ! -d "$homepath" ]; then
+    printf 'tracefleet-observability: grafana homepath %s is missing\n' "$homepath" >&2
+    exit 1
+  fi
+  if [ ! -f "$grafana_ini" ] || [ ! -f "$tempo_yaml" ]; then
+    printf 'tracefleet-observability: config missing\n' >&2
+    exit 1
+  fi
+  prepare_env
+  own_tempo=0
+  own_grafana=0
+  if [ "$foreground" -eq 1 ]; then
+    trap 'stop_inflight; stop_pid grafana "$pid_grafana"; stop_pid tempo "$pid_tempo"; exit 0' HUP INT TERM
+  fi
+  if note_start tempo "$pid_tempo" "$log_tempo" "$TRACEFLEET_STATE/tempo" \
+    tempo -config.file "$tempo_yaml" -config.expand-env=true; then
+    own_tempo=1
+  else
+    code=$?
+    if [ "$code" -ne 1 ]; then
+      abort_up "$code"
+    fi
+  fi
+  if note_start grafana "$pid_grafana" "$log_grafana" "$homepath" \
+    grafana server --homepath "$homepath" --config "$grafana_ini"; then
+    own_grafana=1
+  else
+    code=$?
+    if [ "$code" -ne 1 ]; then
+      abort_up "$code"
+    fi
+  fi
+  printf 'http://127.0.0.1:3001/d/tracefleet-replay/tracefleet-replay\n'
+  if [ "$foreground" -eq 0 ]; then
+    return 0
+  fi
+  if [ "$own_tempo" -eq 0 ] && [ "$own_grafana" -eq 0 ]; then
+    return 0
+  fi
+  wait || true
+  if [ "$own_grafana" -eq 1 ]; then
+    stop_pid grafana "$pid_grafana"
+  fi
+  if [ "$own_tempo" -eq 1 ]; then
+    stop_pid tempo "$pid_tempo"
+  fi
+}
+
+cmd_down() {
+  prepare_env
+  stop_pid grafana "$pid_grafana"
+  stop_pid tempo "$pid_tempo"
+}
+
+if [ "$#" -lt 1 ]; then
+  usage
+fi
+cmd=$1
+shift
+case $cmd in
+  up)
+    foreground=0
+    if [ "${1:-}" = "--foreground" ]; then
+      foreground=1
+      shift
+    fi
+    if [ "$#" -ne 0 ]; then
+      usage
+    fi
+    cmd_up "$foreground"
+    ;;
+  down)
+    if [ "$#" -ne 0 ]; then
+      usage
+    fi
+    cmd_down
+    ;;
+  *)
+    usage
+    ;;
+esac
