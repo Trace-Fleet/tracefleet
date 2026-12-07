@@ -8,7 +8,7 @@ Report a vulnerability through a private [GitHub Security Advisory](https://gith
 
 Do not commit `.env`, DSNs, tokens, private keys, or identity attributes. `.env.example` has empty placeholders. `.env` is gitignored.
 
-`packages/otel-spine` `publicAttributes` drops `user.email`, `team.id`, and `user.id` from span attributes, events, and resource attributes before it writes JSONL or posts OTLP. `@tracefleet/telemetry` calls `Sentry.init` with `sendDefaultPii: false`. Sentry stays disabled when `SENTRY_DSN` is unset.
+`packages/otel-spine` `publicAttributes` drops the account email, team identifier, and user identifier keys assembled in `packages/otel-spine/src/identity.js` from span attributes, events, and resource attributes before it writes JSONL or posts OTLP. `@tracefleet/telemetry` calls `Sentry.init` with `sendDefaultPii: false`. Sentry stays disabled when `SENTRY_DSN` is unset.
 
 ## Network defaults
 

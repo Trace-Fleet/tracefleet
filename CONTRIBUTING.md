@@ -52,4 +52,4 @@ If either list is non-empty, stop. Do not mark the pull request ready and do not
 
 ## Secrets
 
-Do not commit `.env`, DSNs, tokens, or identity attributes. `user.email`, `team.id`, and `user.id` are dropped by `packages/otel-spine` before export. Report vulnerabilities through the [security policy](SECURITY.md), not in a public issue.
+Do not commit `.env`, DSNs, tokens, or identity attributes. `packages/otel-spine` drops the keys assembled in `src/identity.js` before export. Report vulnerabilities through the [security policy](SECURITY.md), not in a public issue.

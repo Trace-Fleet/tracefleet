@@ -15,6 +15,6 @@ Include the command, the commit (`git rev-parse HEAD`), and the output that show
 
 ## Notes
 
-Do not paste secrets, DSNs, tokens, or identity attributes (`user.email`, `team.id`, `user.id`).
+Do not paste secrets, DSNs, tokens, account email addresses, or team or user identifiers.
 
 Vulnerabilities belong in a private security advisory, not in this issue: https://github.com/Trace-Fleet/tracefleet/security/advisories/new
