@@ -74,7 +74,7 @@ function attachFrames(socket, onText) {
   });
 }
 
-function startCdp({ listDelayMs = 0 } = {}) {
+function startCdp({ listDelayMs = 0, blankNew = false, badList = "" } = {}) {
   const tabs = [];
   const events = [];
   const sockets = new Set();
@@ -84,7 +84,11 @@ function startCdp({ listDelayMs = 0 } = {}) {
     const raw = req.url || "/";
     const split = raw.indexOf("?");
     const path = split === -1 ? raw : raw.slice(0, split);
-    const query = split === -1 ? "" : raw.slice(split + 1);
+    let query = split === -1 ? "" : raw.slice(split + 1);
+    try {
+      query = decodeURIComponent(query);
+    } catch {
+    }
     const json = (body) => {
       const text = JSON.stringify(body);
       res.writeHead(200, { "content-type": "application/json" });
@@ -94,8 +98,14 @@ function startCdp({ listDelayMs = 0 } = {}) {
       json({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser` });
       return;
     }
+    if (req.method === "GET" && path === "/json/list" && badList) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(badList);
+      return;
+    }
     if (req.method === "GET" && path === "/json/list") {
-      const reply = () => json(tabs.map((tab) => ({ ...tab })));
+      const snapshot = tabs.map((tab) => ({ ...tab }));
+      const reply = () => json(snapshot);
       if (listDelayMs) setTimeout(reply, listDelayMs);
       else reply();
       return;
@@ -105,7 +115,7 @@ function startCdp({ listDelayMs = 0 } = {}) {
       const tab = {
         id,
         type: "page",
-        url: query,
+        url: blankNew ? "about:blank" : query,
         webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${id}`,
       };
       tabs.push(tab);
@@ -339,6 +349,131 @@ test("a launch is one window in the dedicated profile", async () => {
     "--no-default-browser-check",
     "http://localhost:3000",
   ]);
+});
+
+test("startup cleanup does not close the tab just created", async () => {
+  const cdp = await startCdp({ blankNew: true });
+  cdp.tabs.push({
+    id: "startup",
+    type: "page",
+    url: "about:blank",
+    webSocketDebuggerUrl: `${cdp.url.replace("http", "ws")}/devtools/page/startup`,
+  });
+  const dir = runtime();
+  const env = childEnv(dir, { TRACEFLEET_CDP_URL: cdp.url });
+  try {
+    const opened = await run(["http://localhost:4000/dash"], env);
+    assert.equal(opened.status, 0, opened.stderr);
+    assert.deepEqual(cdp.tabs.map((tab) => tab.id), ["t1"]);
+    assert.equal(cdp.events.some((event) => event.op === "close" && event.id === "t1"), false);
+    assert.equal(cdp.events.some((event) => event.op === "close" && event.id === "startup"), true);
+  } finally {
+    await cdp.close();
+  }
+});
+
+test("fragments survive a new tab and a later navigation", async () => {
+  const cdp = await startCdp();
+  const dir = runtime();
+  const env = childEnv(dir, { TRACEFLEET_CDP_URL: cdp.url });
+  try {
+    const first = await run(["http://localhost:3000/path#one"], env);
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(cdp.tabs.length, 1);
+    assert.equal(cdp.tabs[0].url, "http://localhost:3000/path#one");
+    const second = await run(["http://localhost:3000/other#two"], env);
+    assert.equal(second.status, 0, second.stderr);
+    assert.equal(cdp.tabs.length, 1);
+    assert.equal(cdp.tabs[0].url, "http://localhost:3000/other#two");
+    assert.equal(
+      cdp.events.find((event) => event.op === "navigate").url,
+      "http://localhost:3000/other#two",
+    );
+  } finally {
+    await cdp.close();
+  }
+});
+
+test("ipv6 origins are bracketed once", async () => {
+  const cdp = await startCdp();
+  const dir = runtime();
+  const env = childEnv(dir, { TRACEFLEET_CDP_URL: cdp.url });
+  try {
+    const opened = await run(["http://[::1]:3000/path"], env);
+    assert.equal(opened.status, 0, opened.stderr);
+    const status = await run(["--status"], env);
+    assert.equal(status.status, 0, status.stderr);
+    assert.equal(status.stdout, "http://[::1]:3000\n");
+    const again = await run(["http://[::1]:3000/other"], env);
+    assert.equal(again.status, 0, again.stderr);
+    assert.equal(cdp.tabs.length, 1);
+  } finally {
+    await cdp.close();
+  }
+});
+
+test("a delayed reclaim cannot steal a live lock", async () => {
+  const cdp = await startCdp({ listDelayMs: 900 });
+  const dir = runtime();
+  writeFileSync(join(dir, "tracefleet-xdg-open.lock"), "999999\n");
+  const fast = childEnv(dir, {
+    TRACEFLEET_CDP_URL: cdp.url,
+    TRACEFLEET_LOCK_RECLAIM_DELAY_MS: "0",
+  });
+  const slow = childEnv(dir, {
+    TRACEFLEET_CDP_URL: cdp.url,
+    TRACEFLEET_LOCK_RECLAIM_DELAY_MS: "700",
+  });
+  try {
+    const right = run(["http://localhost:9/b"], slow);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const left = await run(["http://localhost:9/a"], fast);
+    const finished = await right;
+    assert.equal(left.status, 0, left.stderr);
+    assert.equal(finished.status, 0, finished.stderr);
+    assert.equal(cdp.tabs.length, 1);
+    assert.equal(cdp.events.filter((event) => event.op === "new").length, 1);
+  } finally {
+    await cdp.close();
+  }
+});
+
+test("two processes cannot both reclaim a dead lock", async () => {
+  const cdp = await startCdp({ listDelayMs: 300 });
+  const dir = runtime();
+  writeFileSync(join(dir, "tracefleet-xdg-open.lock"), "999999\n");
+  const env = childEnv(dir, {
+    TRACEFLEET_CDP_URL: cdp.url,
+    TRACEFLEET_LOCK_RECLAIM_DELAY_MS: "200",
+  });
+  try {
+    const [left, right] = await Promise.all([
+      run(["http://localhost:9/a"], env),
+      run(["http://localhost:9/b"], env),
+    ]);
+    assert.equal(left.status, 0, left.stderr);
+    assert.equal(right.status, 0, right.stderr);
+    assert.equal(cdp.tabs.length, 1);
+    assert.equal(cdp.events.filter((event) => event.op === "new").length, 1);
+  } finally {
+    await cdp.close();
+  }
+});
+
+test("a newline in an error cannot forge a log line", async () => {
+  const cdp = await startCdp({ badList: "xx\nFORGED" });
+  const dir = runtime();
+  const env = childEnv(dir, { TRACEFLEET_CDP_URL: cdp.url });
+  try {
+    const result = await run(["http://localhost:3000/"], env);
+    assert.notEqual(result.status, 0);
+    const lines = result.stderr.split(/\r?\n/).filter((line) => line.length > 0);
+    assert.equal(lines.length, 1);
+    assert.doesNotMatch(lines[0], /^FORGED/);
+    assert.match(lines[0], /not valid JSON/);
+  } finally {
+    await cdp.close();
+  }
 });
 
 test("concurrent opens of one origin share a tab", async () => {

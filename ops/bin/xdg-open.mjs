@@ -3,14 +3,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import {
   closeSync,
-  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
   rmSync,
   statSync,
-  unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { accessSync } from "node:fs";
 import { homedir } from "node:os";
@@ -47,7 +44,8 @@ function originOf(input) {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   const port = url.port || (url.protocol === "http:" ? "80" : "443");
-  const host = url.hostname.includes(":") ? `[${url.hostname}]` : url.hostname;
+  let host = url.hostname;
+  if (host.includes(":") && !host.startsWith("[")) host = `[${host}]`;
   return `${url.protocol}//${host}:${port}`;
 }
 
@@ -141,67 +139,42 @@ function removeMarkerDir() {
   rmSync(join(runtimeDir(), "tracefleet-browser"), { recursive: true, force: true });
 }
 
-function ownerState(lockPath) {
-  let text;
-  try {
-    text = readFileSync(lockPath, "utf8").trim();
-  } catch (err) {
-    if (err.code === "ENOENT") return "dead";
-    throw err;
-  }
-  if (!text) return "pending";
-  const pid = Number(text);
-  if (!Number.isInteger(pid) || pid <= 0) return "pending";
-  try {
-    process.kill(pid, 0);
-    return "alive";
-  } catch (err) {
-    return err.code === "EPERM" ? "alive" : "dead";
-  }
+function flockBin() {
+  return isExecutable("/usr/bin/flock") ? "/usr/bin/flock" : "flock";
 }
 
-async function acquire(lockPath) {
-  for (;;) {
-    const tmp = join(runtimeDir(), `tracefleet-xdg-open.${process.pid}.${Date.now()}`);
-    try {
-      writeFileSync(tmp, `${process.pid}\n`, { flag: "wx" });
-      linkSync(tmp, lockPath);
-      unlinkSync(tmp);
-      return openSync(lockPath, "r");
-    } catch (err) {
-      try {
-        unlinkSync(tmp);
-      } catch {
-      }
-      if (err.code !== "EEXIST") throw err;
-      if (ownerState(lockPath) === "dead") {
-        try {
-          unlinkSync(lockPath);
-        } catch {
-        }
-        continue;
-      }
-      await sleep(20);
-    }
-  }
-}
-
-async function withLock(fn) {
+function withLock(fn) {
   mkdirSync(runtimeDir(), { recursive: true });
   const lockPath = join(runtimeDir(), "tracefleet-xdg-open.lock");
-  const fd = await acquire(lockPath);
-  try {
-    return await fn();
-  } finally {
-    try {
-      unlinkSync(lockPath);
-    } catch {
-    }
-    try {
-      closeSync(fd);
-    } catch {
-    }
-  }
+  closeSync(openSync(lockPath, "a"));
+  const holder = `${JSON.stringify(process.execPath)} -e 'require("fs").writeSync(1,"ready\\n");require("fs").readFileSync(0)'`;
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(flockBin(), ["-x", lockPath, "-c", holder], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    let buf = "";
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    child.on("error", fail);
+    child.stdout.on("data", (chunk) => {
+      buf += chunk.toString();
+      if (settled || !buf.includes("ready")) return;
+      settled = true;
+      Promise.resolve()
+        .then(fn)
+        .then(resolvePromise, reject)
+        .finally(() => {
+          child.stdin.end();
+        });
+    });
+    child.on("exit", (code) => {
+      if (!settled) fail(new Error(`xdg-open: flock exited ${code}`));
+    });
+  });
 }
 
 async function isUp(base) {
@@ -325,9 +298,14 @@ async function closePage(base, page) {
   if (!response.ok) throw new Error(`xdg-open: close ${page.id} failed (${response.status})`);
 }
 
-async function closeStartupTabs(base) {
+function newTabUrl(base, url) {
+  return `${base}/json/new?${encodeURIComponent(url)}`;
+}
+
+async function closeStartupTabs(base, protectId) {
   const pages = await listPages(base);
   for (const page of pages) {
+    if (protectId && page.id === protectId) continue;
     if (isStartupUrl(page.url)) await closePage(base, page);
   }
 }
@@ -346,16 +324,19 @@ async function openUrl(url) {
     }
   }
   const existing = pages.find((page) => originOf(page.url) === origin);
+  let protectId = existing?.id;
   if (existing) {
     if (!existing.webSocketDebuggerUrl) throw new Error("xdg-open: tab has no webSocketDebuggerUrl");
     await cdpCall(existing.webSocketDebuggerUrl, "Page.navigate", { url }, false);
     const activated = await fetch(`${base}/json/activate/${encodeURIComponent(existing.id)}`);
     if (!activated.ok) throw new Error(`xdg-open: activate failed (${activated.status})`);
   } else {
-    const created = await fetch(`${base}/json/new?${url}`, { method: "PUT" });
+    const created = await fetch(newTabUrl(base, url), { method: "PUT" });
     if (!created.ok) throw new Error(`xdg-open: /json/new failed (${created.status})`);
+    const body = await created.json().catch(() => null);
+    protectId = body && body.id;
   }
-  await closeStartupTabs(base);
+  await closeStartupTabs(base, protectId);
 }
 
 async function browserClose(base) {
@@ -418,8 +399,12 @@ async function main() {
   await withLock(() => openUrl(args[0]));
 }
 
+function forLog(value) {
+  return String(value).replace(/[\u0000-\u001F\u007F]/g, " ");
+}
+
 main().catch((err) => {
-  const message = err && err.message ? err.message : String(err);
+  const message = forLog(err && err.message ? err.message : err);
   console.error(message.startsWith("xdg-open:") ? message : `xdg-open: ${message}`);
   process.exit(1);
 });

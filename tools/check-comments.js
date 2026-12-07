@@ -75,9 +75,11 @@ function readHeredocWord(text, i) {
   return { word: match[0], end: j + match[0].length };
 }
 
-function atWordStart(text, i) {
+function atWordStart(state, i) {
   if (i === 0) return true;
-  return /[\s;|&()<>]/.test(text[i - 1]);
+  const prev = state.text[i - 1];
+  if (prev === ")" && state.substCloses && state.substCloses.has(i - 1)) return false;
+  return /[\s;|&()<>]/.test(prev);
 }
 
 function pushComment(state, start, bodyStart, bodyEnd) {
@@ -106,9 +108,22 @@ function skipParam(state) {
       state.i += 1;
       continue;
     }
+    if (quote) {
+      state.i += 1;
+      continue;
+    }
     if (ch === "'" || ch === '"') {
       quote = ch;
       state.i += 1;
+      continue;
+    }
+    if (ch === "`") {
+      state.i += 1;
+      scanShellRegion(state, "`");
+      continue;
+    }
+    if (ch === "$") {
+      scanDollar(state, false);
       continue;
     }
     if (ch === "{") depth += 1;
@@ -227,6 +242,8 @@ function scanDollar(state, inDouble) {
     if (state.text[state.i] === "(") {
       state.i += 1;
       scanArith(state);
+      if (!state.substCloses) state.substCloses = new Set();
+      state.substCloses.add(state.i - 1);
     } else {
       scanShellRegion(state, ")");
     }
@@ -256,8 +273,58 @@ function consumeHeredocBodies(state, words) {
   }
 }
 
+function readBareWord(state) {
+  const start = state.i;
+  state.i += 1;
+  while (/[A-Za-z0-9_]/.test(state.text[state.i] || "")) state.i += 1;
+  return state.text.slice(start, state.i);
+}
+
+function isAssignment(state) {
+  let j = state.i;
+  if (!/[A-Za-z_]/.test(state.text[j] || "")) return false;
+  j += 1;
+  while (/[A-Za-z0-9_]/.test(state.text[j] || "")) j += 1;
+  return state.text[j] === "=";
+}
+
+function consumeAssignment(state) {
+  while (/[A-Za-z0-9_]/.test(state.text[state.i] || "")) state.i += 1;
+  state.i += 1;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "'" || ch === '"') {
+      if (ch === "'") scanSquote(state);
+      else scanDquote(state);
+      continue;
+    }
+    if (ch === "$") {
+      scanDollar(state, false);
+      continue;
+    }
+    if (ch === "`") {
+      state.i += 1;
+      scanShellRegion(state, "`");
+      continue;
+    }
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    if (/[\s;|&()<>#]/.test(ch) || ch === "\n") break;
+    state.i += 1;
+  }
+}
+
+const COMMAND_INTRODUCERS = new Set([
+  "if", "then", "elif", "else", "do", "while", "until", "time", "coproc",
+]);
+
 function scanShellRegion(state, closer) {
   const pending = [];
+  let paren = 0;
+  let caseDepth = 0;
+  let commandPos = true;
   while (state.i < state.text.length) {
     const ch = state.text[state.i];
     if (ch === "\n") {
@@ -267,16 +334,44 @@ function scanShellRegion(state, closer) {
         const words = pending.splice(0, pending.length);
         consumeHeredocBodies(state, words);
       }
+      commandPos = true;
       continue;
     }
-    if (closer === ")" && ch === ")") {
+    if (ch === "(" && state.text[state.i + 1] === "(") {
+      state.i += 2;
+      scanArith(state);
+      continue;
+    }
+    if (ch === "(") {
+      paren += 1;
+      commandPos = true;
       state.i += 1;
-      return;
+      continue;
+    }
+    if (ch === ")") {
+      if (paren > 0) {
+        paren -= 1;
+        state.i += 1;
+        if (paren === 0) commandPos = true;
+        continue;
+      }
+      if (caseDepth > 0) {
+        state.i += 1;
+        commandPos = true;
+        continue;
+      }
+      if (closer === ")") {
+        state.i += 1;
+        if (!state.substCloses) state.substCloses = new Set();
+        state.substCloses.add(state.i - 1);
+        return;
+      }
     }
     if (closer === "`" && ch === "`" && state.text[state.i - 1] !== "\\") {
       state.i += 1;
       return;
     }
+    if (commandPos && !/[\sA-Za-z_;&|{}()<>!#]/.test(ch)) commandPos = false;
     if (ch === "\\") {
       bump(state, 2);
       continue;
@@ -306,7 +401,12 @@ function scanShellRegion(state, closer) {
         continue;
       }
     }
-    if (ch === "#" && atWordStart(state.text, state.i)) {
+    if (ch === ";" || ch === "&" || ch === "|" || ch === "{") {
+      commandPos = true;
+      state.i += 1;
+      continue;
+    }
+    if (ch === "#" && atWordStart(state, state.i)) {
       const start = state.line;
       const bodyStart = state.i + 1;
       state.i += 1;
@@ -314,12 +414,23 @@ function scanShellRegion(state, closer) {
       pushComment(state, start, bodyStart, state.i);
       continue;
     }
+    if (/[A-Za-z_]/.test(ch) && atWordStart(state, state.i)) {
+      if (commandPos && isAssignment(state)) {
+        consumeAssignment(state);
+        continue;
+      }
+      const word = readBareWord(state);
+      if (commandPos && word === "case") caseDepth += 1;
+      else if (commandPos && word === "esac" && caseDepth > 0) caseDepth -= 1;
+      if (commandPos) commandPos = COMMAND_INTRODUCERS.has(word);
+      continue;
+    }
     state.i += 1;
   }
 }
 
 export function shellComments(text) {
-  const state = { text, i: 0, line: 1, comments: [] };
+  const state = { text, i: 0, line: 1, comments: [], substCloses: new Set() };
   scanShellRegion(state, null);
   return state.comments;
 }
@@ -405,6 +516,7 @@ function consumeTemplate(state) {
     }
     if (ch === "$" && state.text[state.i + 1] === "{") {
       state.i += 2;
+      state.canRegex = true;
       scanJsCode(state, true);
       continue;
     }
@@ -493,6 +605,11 @@ function scanJsCode(state, stopOnBrace) {
     }
     if (")".includes(ch) || "]".includes(ch)) {
       state.i += 1;
+      state.canRegex = false;
+      continue;
+    }
+    if ((ch === "+" || ch === "-") && state.text[state.i + 1] === ch) {
+      state.i += 2;
       state.canRegex = false;
       continue;
     }
