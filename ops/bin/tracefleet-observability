@@ -123,7 +123,11 @@ start_bg() {
   fi
   rm -f "$pidfile"
   mkdir -p "$(dirname "$logfile")" "$(dirname "$pidfile")"
-  nohup sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
+  if [ "${foreground:-0}" -eq 1 ]; then
+    sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
+  else
+    nohup sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
+  fi
   child=$!
   sleep 0.2
   if ! kill -0 "$child" 2>/dev/null; then
@@ -173,7 +177,7 @@ cmd_up() {
   require_bin grafana
   require_bin tempo
   if [ ! -d "$homepath" ]; then
-    printf 'tracefleet-observability: grafana homepath %s is missing\n' >&2
+    printf 'tracefleet-observability: grafana homepath %s is missing\n' "$homepath" >&2
     exit 1
   fi
   if [ ! -f "$grafana_ini" ] || [ ! -f "$tempo_yaml" ]; then
@@ -183,6 +187,9 @@ cmd_up() {
   prepare_env
   own_tempo=0
   own_grafana=0
+  if [ "$foreground" -eq 1 ]; then
+    trap 'if [ "$own_grafana" -eq 1 ]; then stop_pid grafana "$pid_grafana"; fi; if [ "$own_tempo" -eq 1 ]; then stop_pid tempo "$pid_tempo"; fi; exit 0' HUP INT TERM
+  fi
   if note_start tempo "$pid_tempo" "$log_tempo" "$TRACEFLEET_STATE/tempo" \
     tempo -config.file "$tempo_yaml" -config.expand-env=true; then
     own_tempo=1
@@ -208,7 +215,6 @@ cmd_up() {
   if [ "$own_tempo" -eq 0 ] && [ "$own_grafana" -eq 0 ]; then
     return 0
   fi
-  trap 'if [ "$own_grafana" -eq 1 ]; then stop_pid grafana "$pid_grafana"; fi; if [ "$own_tempo" -eq 1 ]; then stop_pid tempo "$pid_tempo"; fi; exit 0' INT TERM
   wait || true
   if [ "$own_grafana" -eq 1 ]; then
     stop_pid grafana "$pid_grafana"

@@ -536,6 +536,55 @@ test("up --foreground leaves an already running stack up", { timeout: 15000 }, (
   }
 });
 
+test("up --foreground stops its processes on SIGHUP", { timeout: 15000 }, async () => {
+  const state = mkdtempSync(join(tmpdir(), "tracefleet-hup-"));
+  const { env } = stageFakes({ TRACEFLEET_STATE_DIR: state });
+  const child = spawn(script, ["up", "--foreground"], { env });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    stderr += chunk.toString();
+  });
+  let tempoPid = "";
+  let grafanaPid = "";
+  try {
+    tempoPid = (await waitFor(join(state, "run/tempo.pid"))).trim().split(/\s+/)[0];
+    grafanaPid = (await waitFor(join(state, "run/grafana.pid"))).trim().split(/\s+/)[0];
+    child.kill("SIGHUP");
+    const code = await new Promise((resolve) => child.once("close", resolve));
+    assert.equal(code, 0, stderr);
+    assert.notEqual(spawnSync("kill", ["-0", tempoPid]).status, 0);
+    assert.notEqual(spawnSync("kill", ["-0", grafanaPid]).status, 0);
+    assert.equal(existsSync(join(state, "run/tempo.pid")), false);
+    assert.equal(existsSync(join(state, "run/grafana.pid")), false);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+    if (tempoPid) spawnSync("kill", ["-9", tempoPid]);
+    if (grafanaPid) spawnSync("kill", ["-9", grafanaPid]);
+    spawnSync(script, ["down"], { encoding: "utf8", env });
+  }
+});
+
+test("missing grafana homepath names the directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "tracefleet-home-"));
+  const bin = join(root, "bin");
+  const missing = join(root, "missing-homepath");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "grafana"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+  writeFileSync(join(bin, "tempo"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+  const result = spawnSync(script, ["up"], {
+    encoding: "utf8",
+    env: {
+      PATH: `${bin}:/usr/bin:/bin`,
+      HOME: root,
+      GRAFANA_HOMEPATH: missing,
+      TRACEFLEET_STATE_DIR: join(root, "state"),
+    },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, new RegExp(missing.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.equal(existsSync(join(root, "state/run/tempo.pid")), false);
+});
+
 test("a failed grafana start stops tempo and removes its pidfile", { timeout: 15000 }, () => {
   const root = mkdtempSync(join(tmpdir(), "tracefleet-fail-"));
   const bin = join(root, "bin");
