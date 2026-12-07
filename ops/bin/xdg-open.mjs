@@ -3,15 +3,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import {
   closeSync,
-  linkSync,
   mkdirSync,
-  renameSync,
   openSync,
   readFileSync,
   rmSync,
   statSync,
-  unlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { accessSync } from "node:fs";
 import { homedir } from "node:os";
@@ -143,88 +139,42 @@ function removeMarkerDir() {
   rmSync(join(runtimeDir(), "tracefleet-browser"), { recursive: true, force: true });
 }
 
-function ownerState(lockPath) {
-  let text;
-  try {
-    text = readFileSync(lockPath, "utf8").trim();
-  } catch (err) {
-    if (err.code === "ENOENT") return "dead";
-    throw err;
-  }
-  if (!text) return "pending";
-  const pid = Number(text);
-  if (!Number.isInteger(pid) || pid <= 0) return "pending";
-  try {
-    process.kill(pid, 0);
-    return "alive";
-  } catch (err) {
-    return err.code === "EPERM" ? "alive" : "dead";
-  }
+function flockBin() {
+  return isExecutable("/usr/bin/flock") ? "/usr/bin/flock" : "flock";
 }
 
-function tryCreate(lockPath) {
-  const tmp = join(runtimeDir(), `tracefleet-xdg-open.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`);
-  try {
-    writeFileSync(tmp, `${process.pid}\n`, { flag: "wx" });
-    linkSync(tmp, lockPath);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {
-    }
-    if (err.code === "EEXIST") return null;
-    throw err;
-  }
-  try {
-    unlinkSync(tmp);
-  } catch {
-  }
-  return openSync(lockPath, "r");
-}
-
-async function acquire(lockPath) {
-  for (;;) {
-    const created = tryCreate(lockPath);
-    if (created) return created;
-    if (ownerState(lockPath) === "dead") {
-      const delay = Number(process.env.TRACEFLEET_LOCK_RECLAIM_DELAY_MS || 0);
-      if (delay > 0) await sleep(delay);
-      const takeover = `${lockPath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`;
-      try {
-        renameSync(lockPath, takeover);
-      } catch {
-        continue;
-      }
-      try {
-        unlinkSync(takeover);
-      } catch {
-      }
-      continue;
-    }
-    await sleep(20);
-  }
-}
-
-function releaseLock(lockPath, fd) {
-  try {
-    if (readFileSync(lockPath, "utf8").trim() === String(process.pid)) unlinkSync(lockPath);
-  } catch {
-  }
-  try {
-    closeSync(fd);
-  } catch {
-  }
-}
-
-async function withLock(fn) {
+function withLock(fn) {
   mkdirSync(runtimeDir(), { recursive: true });
   const lockPath = join(runtimeDir(), "tracefleet-xdg-open.lock");
-  const fd = await acquire(lockPath);
-  try {
-    return await fn();
-  } finally {
-    releaseLock(lockPath, fd);
-  }
+  closeSync(openSync(lockPath, "a"));
+  const holder = `${JSON.stringify(process.execPath)} -e 'require("fs").writeSync(1,"ready\\n");require("fs").readFileSync(0)'`;
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(flockBin(), ["-x", lockPath, "-c", holder], {
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    let buf = "";
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    child.on("error", fail);
+    child.stdout.on("data", (chunk) => {
+      buf += chunk.toString();
+      if (settled || !buf.includes("ready")) return;
+      settled = true;
+      Promise.resolve()
+        .then(fn)
+        .then(resolvePromise, reject)
+        .finally(() => {
+          child.stdin.end();
+        });
+    });
+    child.on("exit", (code) => {
+      if (!settled) fail(new Error(`xdg-open: flock exited ${code}`));
+    });
+  });
 }
 
 async function isUp(base) {

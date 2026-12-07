@@ -56,6 +56,28 @@ test("a hash glued to a substitution is not a comment", () => {
   assert.deepEqual(bodies(shellComments(text)), [" real"]);
 });
 
+test("a hash after a case pattern, subshell, or function is a comment", () => {
+  const text = [
+    "case x in",
+    "x)# arm",
+    "  echo hi;;",
+    "esac",
+    "( echo hi )# sub",
+    "foo()# fn",
+    "{ echo hi; }",
+    "for ((i=0; i<1; i++))# loop",
+    "do echo hi; done",
+    "# real",
+    "",
+  ].join("\n");
+  assert.deepEqual(bodies(shellComments(text)), [" arm", " sub", " fn", " loop", " real"]);
+});
+
+test("an argument named case does not hide a later comment", () => {
+  const text = 'echo "$(echo case)"\n# real\n';
+  assert.deepEqual(bodies(shellComments(text)), [" real"]);
+});
+
 test("a comment inside a nested expansion is not skipped", () => {
   const text = "echo ${x-$(echo hi # inside\n)}\n# real\n";
   assert.deepEqual(bodies(shellComments(text)), [" inside", " real"]);

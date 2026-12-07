@@ -104,7 +104,8 @@ function startCdp({ listDelayMs = 0, blankNew = false, badList = "" } = {}) {
       return;
     }
     if (req.method === "GET" && path === "/json/list") {
-      const reply = () => json(tabs.map((tab) => ({ ...tab })));
+      const snapshot = tabs.map((tab) => ({ ...tab }));
+      const reply = () => json(snapshot);
       if (listDelayMs) setTimeout(reply, listDelayMs);
       else reply();
       return;
@@ -406,6 +407,32 @@ test("ipv6 origins are bracketed once", async () => {
     const again = await run(["http://[::1]:3000/other"], env);
     assert.equal(again.status, 0, again.stderr);
     assert.equal(cdp.tabs.length, 1);
+  } finally {
+    await cdp.close();
+  }
+});
+
+test("a delayed reclaim cannot steal a live lock", async () => {
+  const cdp = await startCdp({ listDelayMs: 900 });
+  const dir = runtime();
+  writeFileSync(join(dir, "tracefleet-xdg-open.lock"), "999999\n");
+  const fast = childEnv(dir, {
+    TRACEFLEET_CDP_URL: cdp.url,
+    TRACEFLEET_LOCK_RECLAIM_DELAY_MS: "0",
+  });
+  const slow = childEnv(dir, {
+    TRACEFLEET_CDP_URL: cdp.url,
+    TRACEFLEET_LOCK_RECLAIM_DELAY_MS: "700",
+  });
+  try {
+    const right = run(["http://localhost:9/b"], slow);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const left = await run(["http://localhost:9/a"], fast);
+    const finished = await right;
+    assert.equal(left.status, 0, left.stderr);
+    assert.equal(finished.status, 0, finished.stderr);
+    assert.equal(cdp.tabs.length, 1);
+    assert.equal(cdp.events.filter((event) => event.op === "new").length, 1);
   } finally {
     await cdp.close();
   }
