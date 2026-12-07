@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -197,6 +197,100 @@ test("a malformed run body returns a fixed message", async () => {
     assert.equal(body.error, "bad request");
     assert.equal(Object.hasOwn(body, "stack"), false);
   } finally {
+    if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("a fixture gap does not delay the first record", { timeout: 10000 }, async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-gap-"));
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureGapMs: 1500,
+      otlpEndpoint: null,
+    });
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const started = Date.now();
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "gap", backend: "fixture" }),
+    });
+    assert.equal(posted.status, 202);
+    let sawRecord = false;
+    while (Date.now() - started < 700) {
+      const msg = await parser.next();
+      if (msg.type === "span" && msg.span.name === "invoke_agent worker" && msg.span.durationMs != null) {
+        sawRecord = true;
+        break;
+      }
+    }
+    assert.equal(sawRecord, true);
+    assert.ok(Date.now() - started < 700);
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("a bad fixture line fails the run and leaves the server up", { timeout: 10000 }, async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-bad-worker-"));
+  const worker = join(stateDir, "bad-worker.mjs");
+  writeFileSync(worker, "process.stdout.write(\"not-json\\n\");\nsetInterval(() => {}, 1000);\n");
+  const rejections = [];
+  const onReject = (error) => rejections.push(error);
+  process.on("unhandledRejection", onReject);
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureWorker: worker,
+      otlpEndpoint: null,
+    });
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "bad", backend: "fixture" }),
+    });
+    assert.equal(posted.status, 202);
+    let terminal = null;
+    while (!terminal) {
+      const msg = await parser.next();
+      if (msg.type === "run" && msg.status !== "running") terminal = msg;
+    }
+    assert.equal(terminal.status, "error");
+    assert.equal(terminal.traceId.length, 32);
+    await delay(50);
+    assert.deepEqual(rejections, []);
+    const health = await fetch(`${live.url}health`);
+    assert.equal(health.status, 200);
+    const body = await health.json();
+    assert.deepEqual(body.workers, []);
+  } finally {
+    process.removeListener("unhandledRejection", onReject);
+    if (parser) await parser.cancel().catch(() => {});
     if (live) await live.shutdown();
     rmSync(stateDir, { recursive: true, force: true });
   }

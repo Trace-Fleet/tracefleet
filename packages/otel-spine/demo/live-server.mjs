@@ -394,13 +394,25 @@ export async function startLive(options = {}) {
   }
 
   async function consume(run, queue) {
-    while (!run.cancelled) {
-      const record = await queue.next();
-      if (!record) break;
-      if (record.bad) throw new Error("bad worker record");
-      note(run, record);
-      await yieldNow();
+    try {
+      while (!run.cancelled) {
+        const record = await queue.next();
+        if (!record) break;
+        if (record.bad) return "bad worker record";
+        note(run, record);
+        await yieldNow();
+      }
+      return null;
+    } catch {
+      return "run failed";
     }
+  }
+
+  function trackedConsume(run, queue) {
+    return consume(run, queue).then((failure) => {
+      if (failure) cancel(run);
+      return failure;
+    });
   }
 
   function cancel(run) {
@@ -469,14 +481,14 @@ export async function startLive(options = {}) {
     const childEnv = traceEnv(run.delegation, env);
     if (gapMs == null) delete childEnv.TRACEFLEET_FIXTURE_GAP_MS;
     else childEnv.TRACEFLEET_FIXTURE_GAP_MS = String(gapMs);
-    const child = spawn(process.execPath, [fixtureWorker], {
+    const child = spawn(process.execPath, [options.fixtureWorker || fixtureWorker], {
       env: childEnv,
       cwd: run.dir,
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
     arm(run, child);
-    const consuming = consume(run, queue);
+    const consuming = trackedConsume(run, queue);
     const reader = createInterface({ input: child.stdout });
     const readerDone = new Promise((resolve) => reader.once("close", resolve));
     reader.on("line", (line) => {
@@ -492,7 +504,8 @@ export async function startLive(options = {}) {
     const exitCode = await childClosed(child);
     await readerDone;
     queue.close();
-    await consuming;
+    const failure = await consuming;
+    if (failure) return { error: failure };
     if (run.cancelled) return { cancelled: true };
     if (exitCode !== 0) return { error: `fixture worker exited ${exitCode ?? "error"}` };
     return {};
@@ -528,7 +541,7 @@ export async function startLive(options = {}) {
       stdio: ["ignore", "pipe", "pipe"],
     });
     arm(run, child);
-    const consuming = consume(run, queue);
+    const consuming = trackedConsume(run, queue);
     child.stdout.on("data", (chunk) => emitOutput(run, chunk.toString("utf8")));
     child.stderr.on("data", (chunk) => emitOutput(run, chunk.toString("utf8")));
     let exitCode = null;
@@ -544,7 +557,8 @@ export async function startLive(options = {}) {
       grokSink = null;
       queue.close();
     }
-    await consuming;
+    const failure = await consuming;
+    if (failure) return { error: failure };
     if (run.cancelled) return { cancelled: true };
     if (exitCode !== 0) return { error: exitCode == null ? "grok failed to start" : `grok exited ${exitCode}` };
     if (!run.sawRecord) return { error: "grok produced no log records" };
@@ -609,8 +623,8 @@ export async function startLive(options = {}) {
       publish(run, run.spans);
       emitOutput(run, `${run.prompt}\n`);
       const outcome = run.backend === "fixture" ? await driveFixture(run) : await driveGrok(run);
-      if (run.cancelled || outcome.cancelled) await finish(run, "cancelled", "cancelled");
-      else if (outcome.error) await finish(run, "error", outcome.error);
+      if (outcome.error) await finish(run, "error", outcome.error);
+      else if (run.cancelled || outcome.cancelled) await finish(run, "cancelled", "cancelled");
       else await finish(run, "done");
     } catch {
       await finish(run, run.cancelled ? "cancelled" : "error", run.cancelled ? "cancelled" : "run failed");

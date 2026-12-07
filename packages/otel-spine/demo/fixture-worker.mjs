@@ -22,11 +22,14 @@ function gapOverride(env) {
 }
 
 function gaps(records, override) {
-  if (override != null) return records.map(() => override);
   const waits = [];
   for (let i = 0; i < records.length; i += 1) {
     if (i === 0) {
       waits.push(0);
+      continue;
+    }
+    if (override != null) {
+      waits.push(override);
       continue;
     }
     const delta = BigInt(records[i].timeUnixNano || "0") - BigInt(records[i - 1].timeUnixNano || "0");
@@ -34,6 +37,15 @@ function gaps(records, override) {
     else waits.push(Math.min(Number(delta / 1000000n), MAX_GAP_MS));
   }
   return waits;
+}
+
+function writeLine(text) {
+  return new Promise((resolve, reject) => {
+    process.stdout.write(text, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
 }
 
 function sleep(ms) {
@@ -45,7 +57,7 @@ export async function replayFixture(env = process.env) {
   const waits = gaps(records, gapOverride(env));
   for (let i = 0; i < records.length; i += 1) {
     if (waits[i] > 0) await sleep(waits[i]);
-    writeSync(1, `${JSON.stringify(records[i])}\n`);
+    await writeLine(`${JSON.stringify(records[i])}\n`);
   }
 }
 
