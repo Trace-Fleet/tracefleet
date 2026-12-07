@@ -2,6 +2,11 @@ import { spawn } from "node:child_process";
 
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const DELEGATOR = /(?:^|,)tracefleet=delegator:([a-z0-9-]+)/;
+const TRACEFLEET_MEMBER = /(?:^|,)tracefleet=([^,]*)/;
+const WORKER_ORDINAL = /(?:^|;)worker:(\d+)/;
+const SPAN_ID_BLOCK = 4096;
+
+let spawnOrdinal = 0;
 
 export function parseTraceparent(header) {
   if (typeof header !== "string") return null;
@@ -31,18 +36,40 @@ export function parentFromEnv(env = {}) {
   return { traceId: parsed.traceId, spanId: parsed.spanId, traceState };
 }
 
+export function spanStartFromTracestate(traceState) {
+  if (typeof traceState !== "string") return 1;
+  const member = TRACEFLEET_MEMBER.exec(traceState);
+  if (!member) return 1;
+  const worker = WORKER_ORDINAL.exec(member[1]);
+  if (!worker) return 1;
+  const ordinal = Number(worker[1]);
+  if (!Number.isSafeInteger(ordinal) || ordinal < 1) return 1;
+  return ordinal * SPAN_ID_BLOCK + 1;
+}
+
+function withWorkerOrdinal(traceState, ordinal) {
+  const member = TRACEFLEET_MEMBER.exec(typeof traceState === "string" ? traceState : "");
+  const body = (member?.[1] ?? "").replace(/(?:^|;)worker:\d+/g, "").replace(/^;+|;+$/g, "");
+  const value = body ? `${body};worker:${ordinal}` : `worker:${ordinal}`;
+  return `tracefleet=${value}`;
+}
+
 export function traceEnv(span, base = {}) {
-  return {
+  const env = {
     ...base,
     TRACEPARENT: formatTraceparent(span),
-    ...(span.traceState ? { TRACESTATE: span.traceState } : {}),
   };
+  if (typeof span.traceState === "string" && span.traceState.length > 0) env.TRACESTATE = span.traceState;
+  else delete env.TRACESTATE;
+  return env;
 }
 
 export function spawnWithTrace(span, command, args = [], options = {}) {
+  spawnOrdinal += 1;
+  const traced = { ...span, traceState: withWorkerOrdinal(span.traceState, spawnOrdinal) };
   const base = options.env ?? process.env;
   return spawn(command, args, {
     ...options,
-    env: traceEnv(span, base),
+    env: traceEnv(traced, base),
   });
 }

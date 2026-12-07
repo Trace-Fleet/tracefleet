@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,7 @@ import { decodeExportLogs } from "./decode-logs.js";
 import { configuredOtlpEndpoint, createExporter } from "./export.js";
 import { publicAttributes } from "./identity.js";
 import { createIds, formatChain, formatTree, openSpan } from "./spans.js";
-import { delegatorFromTracestate, parentFromEnv, traceEnv } from "./traceparent.js";
+import { delegatorFromTracestate, parentFromEnv, spanStartFromTracestate, traceEnv } from "./traceparent.js";
 
 const FIXTURE_FILES = ["003_v__logs.bin", "005_v__logs.bin"];
 
@@ -31,22 +31,23 @@ function sessionIdOf(records) {
   return null;
 }
 
-export function runWorker(records, { ids = createIds(), parentEnv = {} } = {}) {
+export function runWorker(records, { ids, parentEnv = {} } = {}) {
   const list = Array.isArray(records) ? records : [];
   const parent = parentFromEnv(parentEnv);
+  const factory = ids ?? createIds(parent ? spanStartFromTracestate(parent.traceState) : 1);
   const sessionId = sessionIdOf(list);
   const delegatedBy = parent ? delegatorFromTracestate(parent.traceState) : null;
   const agent = openSpan({
     parent,
     kind: "agent",
     spec: { agentName: "worker" },
-    ids,
+    ids: factory,
     attributes: {
       ...(sessionId ? { "tracefleet.session.id": sessionId } : {}),
       ...(delegatedBy ? { "tracefleet.delegated_by": delegatedBy } : {}),
     },
   });
-  const attached = attachGrok(agent, list, ids);
+  const attached = attachGrok(agent, list, factory);
   return {
     agent,
     llmSpans: attached.llmSpans,
@@ -118,7 +119,7 @@ function isDirectRun() {
 }
 
 async function main() {
-  const jsonlPath = join(tmpdir(), "tracefleet-replay.jsonl");
+  const jsonlPath = join(mkdtempSync(join(tmpdir(), "tracefleet-replay-")), "spans.jsonl");
   const result = await replayDemo({
     jsonlPath,
     otlpEndpoint: configuredOtlpEndpoint(),

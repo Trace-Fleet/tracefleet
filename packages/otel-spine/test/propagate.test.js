@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadFixture, replayRecords, runWorker } from "../src/replay.js";
-import { formatTraceparent, spawnWithTrace } from "../src/traceparent.js";
+import { formatTraceparent, spawnWithTrace, traceEnv } from "../src/traceparent.js";
 
 const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.100");
 const records = loadFixture(fixtureDir);
@@ -19,6 +19,7 @@ process.stdout.write(JSON.stringify({
   parentSpanId: result.agent.parentSpanId,
   name: result.agent.name,
   delegatedBy: result.agent.attributes["tracefleet.delegated_by"] ?? null,
+  spanIds: result.spans.map((span) => span.spanId),
 }));
 `;
 }
@@ -57,6 +58,42 @@ test("worker spawned with TRACEPARENT continues the delegation span", async () =
   assert.equal(printed.traceId, replay.delegation.traceId);
   assert.equal(printed.parentSpanId, replay.delegation.spanId);
   assert.equal(printed.delegatedBy, "chief-of-staff");
+  const chiefIds = new Set(replay.spans.map((span) => span.spanId));
+  const firstIds = new Set(printed.spanIds);
+  assert.equal(firstIds.size, printed.spanIds.length);
+  for (const id of firstIds) assert.equal(chiefIds.has(id), false);
+
+  const again = await collect(spawnWithTrace(replay.delegation, process.execPath, ["--input-type=module", "-e", workerScript()], {
+    env: { PATH: process.env.PATH ?? "", TRACESTATE: "tracefleet=delegator:someone-else" },
+  }));
+  assert.equal(again.code, 0, again.stderr);
+  const second = JSON.parse(again.stdout);
+  const secondIds = new Set(second.spanIds);
+  assert.equal(secondIds.size, second.spanIds.length);
+  for (const id of secondIds) {
+    assert.equal(chiefIds.has(id), false);
+    assert.equal(firstIds.has(id), false);
+  }
+  assert.equal(second.parentSpanId, replay.delegation.spanId);
+  assert.equal(second.delegatedBy, "chief-of-staff");
+});
+
+test("traceEnv drops tracestate that belongs to a different trace", () => {
+  const span = {
+    traceId: "ab".repeat(16),
+    spanId: "cd".repeat(8),
+    flags: "01",
+  };
+  const cleared = traceEnv(span, {
+    TRACEPARENT: "00-" + "11".repeat(16) + "-" + "22".repeat(8) + "-01",
+    TRACESTATE: "tracefleet=delegator:someone-else",
+  });
+  assert.equal(cleared.TRACEPARENT, formatTraceparent(span));
+  assert.equal(Object.hasOwn(cleared, "TRACESTATE"), false);
+  const replaced = traceEnv({ ...span, traceState: "tracefleet=delegator:chief-of-staff" }, {
+    TRACESTATE: "other=keep-me",
+  });
+  assert.equal(replaced.TRACESTATE, "tracefleet=delegator:chief-of-staff");
 });
 
 test("malformed or absent traceparent starts a fresh root", () => {

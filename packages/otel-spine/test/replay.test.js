@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,8 +25,16 @@ test("demo script prints one nested chief-of-staff to tool trace", () => {
   const second = runReplay();
   assert.equal(first.status, 0, first.stderr);
   assert.equal(second.status, 0, second.stderr);
-  assert.equal(first.stdout, second.stdout);
-  const lines = first.stdout.trim().split("\n");
+  const firstLines = first.stdout.trim().split("\n");
+  const secondLines = second.stdout.trim().split("\n");
+  assert.deepEqual(firstLines.slice(0, -1), secondLines.slice(0, -1));
+  const predictable = join(tmpdir(), "tracefleet-replay.jsonl");
+  for (const line of [firstLines.at(-1), secondLines.at(-1)]) {
+    assert.match(line, /^jsonl=\/.*tracefleet-replay-[^/]+\/spans\.jsonl$/);
+    assert.notEqual(line.slice("jsonl=".length), predictable);
+  }
+  assert.notEqual(firstLines.at(-1), secondLines.at(-1));
+  const lines = firstLines;
   assert.equal(lines[0], chain);
   assert.match(lines[1], /^trace=[0-9a-f]{32}$/);
   const traceId = lines[1].slice("trace=".length);
