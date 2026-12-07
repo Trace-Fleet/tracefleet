@@ -78,6 +78,16 @@ test("an argument named case does not hide a later comment", () => {
   assert.deepEqual(bodies(shellComments(text)), [" real"]);
 });
 
+test("an assignment prefix does not hide the following case", () => {
+  const text = 'echo "$(FOO=bar case x in x) echo "a # b";; esac)"\n# real\n';
+  assert.deepEqual(bodies(shellComments(text)), [" real"]);
+});
+
+test("an argument named if does not start a case", () => {
+  const text = 'echo "$(echo if case)"\n# real\n';
+  assert.deepEqual(bodies(shellComments(text)), [" real"]);
+});
+
 test("a comment inside a nested expansion is not skipped", () => {
   const text = "echo ${x-$(echo hi # inside\n)}\n# real\n";
   assert.deepEqual(bodies(shellComments(text)), [" inside", " real"]);

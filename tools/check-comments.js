@@ -280,6 +280,42 @@ function readBareWord(state) {
   return state.text.slice(start, state.i);
 }
 
+function isAssignment(state) {
+  let j = state.i;
+  if (!/[A-Za-z_]/.test(state.text[j] || "")) return false;
+  j += 1;
+  while (/[A-Za-z0-9_]/.test(state.text[j] || "")) j += 1;
+  return state.text[j] === "=";
+}
+
+function consumeAssignment(state) {
+  while (/[A-Za-z0-9_]/.test(state.text[state.i] || "")) state.i += 1;
+  state.i += 1;
+  while (state.i < state.text.length) {
+    const ch = state.text[state.i];
+    if (ch === "'" || ch === '"') {
+      if (ch === "'") scanSquote(state);
+      else scanDquote(state);
+      continue;
+    }
+    if (ch === "$") {
+      scanDollar(state, false);
+      continue;
+    }
+    if (ch === "`") {
+      state.i += 1;
+      scanShellRegion(state, "`");
+      continue;
+    }
+    if (ch === "\\") {
+      bump(state, 2);
+      continue;
+    }
+    if (/[\s;|&()<>#]/.test(ch) || ch === "\n") break;
+    state.i += 1;
+  }
+}
+
 const COMMAND_INTRODUCERS = new Set([
   "if", "then", "elif", "else", "do", "while", "until", "time", "coproc",
 ]);
@@ -378,10 +414,14 @@ function scanShellRegion(state, closer) {
       continue;
     }
     if (/[A-Za-z_]/.test(ch) && atWordStart(state, state.i)) {
+      if (commandPos && isAssignment(state)) {
+        consumeAssignment(state);
+        continue;
+      }
       const word = readBareWord(state);
       if (commandPos && word === "case") caseDepth += 1;
-      else if (word === "esac" && caseDepth > 0) caseDepth -= 1;
-      commandPos = COMMAND_INTRODUCERS.has(word);
+      else if (commandPos && word === "esac" && caseDepth > 0) caseDepth -= 1;
+      if (commandPos) commandPos = COMMAND_INTRODUCERS.has(word);
       continue;
     }
     state.i += 1;
