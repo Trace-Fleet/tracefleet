@@ -5,6 +5,7 @@ import {
   closeSync,
   linkSync,
   mkdirSync,
+  renameSync,
   openSync,
   readFileSync,
   rmSync,
@@ -47,7 +48,8 @@ function originOf(input) {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   const port = url.port || (url.protocol === "http:" ? "80" : "443");
-  const host = url.hostname.includes(":") ? `[${url.hostname}]` : url.hostname;
+  let host = url.hostname;
+  if (host.includes(":") && !host.startsWith("[")) host = `[${host}]`;
   return `${url.protocol}//${host}:${port}`;
 }
 
@@ -160,29 +162,57 @@ function ownerState(lockPath) {
   }
 }
 
+function tryCreate(lockPath) {
+  const tmp = join(runtimeDir(), `tracefleet-xdg-open.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`);
+  try {
+    writeFileSync(tmp, `${process.pid}\n`, { flag: "wx" });
+    linkSync(tmp, lockPath);
+  } catch (err) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+    }
+    if (err.code === "EEXIST") return null;
+    throw err;
+  }
+  try {
+    unlinkSync(tmp);
+  } catch {
+  }
+  return openSync(lockPath, "r");
+}
+
 async function acquire(lockPath) {
   for (;;) {
-    const tmp = join(runtimeDir(), `tracefleet-xdg-open.${process.pid}.${Date.now()}`);
-    try {
-      writeFileSync(tmp, `${process.pid}\n`, { flag: "wx" });
-      linkSync(tmp, lockPath);
-      unlinkSync(tmp);
-      return openSync(lockPath, "r");
-    } catch (err) {
+    const created = tryCreate(lockPath);
+    if (created) return created;
+    if (ownerState(lockPath) === "dead") {
+      const delay = Number(process.env.TRACEFLEET_LOCK_RECLAIM_DELAY_MS || 0);
+      if (delay > 0) await sleep(delay);
+      const takeover = `${lockPath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}`;
       try {
-        unlinkSync(tmp);
+        renameSync(lockPath, takeover);
       } catch {
-      }
-      if (err.code !== "EEXIST") throw err;
-      if (ownerState(lockPath) === "dead") {
-        try {
-          unlinkSync(lockPath);
-        } catch {
-        }
         continue;
       }
-      await sleep(20);
+      try {
+        unlinkSync(takeover);
+      } catch {
+      }
+      continue;
     }
+    await sleep(20);
+  }
+}
+
+function releaseLock(lockPath, fd) {
+  try {
+    if (readFileSync(lockPath, "utf8").trim() === String(process.pid)) unlinkSync(lockPath);
+  } catch {
+  }
+  try {
+    closeSync(fd);
+  } catch {
   }
 }
 
@@ -193,14 +223,7 @@ async function withLock(fn) {
   try {
     return await fn();
   } finally {
-    try {
-      unlinkSync(lockPath);
-    } catch {
-    }
-    try {
-      closeSync(fd);
-    } catch {
-    }
+    releaseLock(lockPath, fd);
   }
 }
 
@@ -325,9 +348,14 @@ async function closePage(base, page) {
   if (!response.ok) throw new Error(`xdg-open: close ${page.id} failed (${response.status})`);
 }
 
-async function closeStartupTabs(base) {
+function newTabUrl(base, url) {
+  return `${base}/json/new?${encodeURIComponent(url)}`;
+}
+
+async function closeStartupTabs(base, protectId) {
   const pages = await listPages(base);
   for (const page of pages) {
+    if (protectId && page.id === protectId) continue;
     if (isStartupUrl(page.url)) await closePage(base, page);
   }
 }
@@ -346,16 +374,19 @@ async function openUrl(url) {
     }
   }
   const existing = pages.find((page) => originOf(page.url) === origin);
+  let protectId = existing?.id;
   if (existing) {
     if (!existing.webSocketDebuggerUrl) throw new Error("xdg-open: tab has no webSocketDebuggerUrl");
     await cdpCall(existing.webSocketDebuggerUrl, "Page.navigate", { url }, false);
     const activated = await fetch(`${base}/json/activate/${encodeURIComponent(existing.id)}`);
     if (!activated.ok) throw new Error(`xdg-open: activate failed (${activated.status})`);
   } else {
-    const created = await fetch(`${base}/json/new?${url}`, { method: "PUT" });
+    const created = await fetch(newTabUrl(base, url), { method: "PUT" });
     if (!created.ok) throw new Error(`xdg-open: /json/new failed (${created.status})`);
+    const body = await created.json().catch(() => null);
+    protectId = body && body.id;
   }
-  await closeStartupTabs(base);
+  await closeStartupTabs(base, protectId);
 }
 
 async function browserClose(base) {
@@ -418,8 +449,12 @@ async function main() {
   await withLock(() => openUrl(args[0]));
 }
 
+function forLog(value) {
+  return String(value).replace(/[\u0000-\u001F\u007F]/g, " ");
+}
+
 main().catch((err) => {
-  const message = err && err.message ? err.message : String(err);
+  const message = forLog(err && err.message ? err.message : err);
   console.error(message.startsWith("xdg-open:") ? message : `xdg-open: ${message}`);
   process.exit(1);
 });
