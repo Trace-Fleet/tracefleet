@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadFixture, replayRecords, runWorker } from "../src/replay.js";
-import { formatTraceparent, spawnWithTrace, traceEnv } from "../src/traceparent.js";
+import { formatTraceparent, spanStartFromTracestate, spawnWithTrace, traceEnv } from "../src/traceparent.js";
 
 const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.100");
 const records = loadFixture(fixtureDir);
@@ -76,6 +76,34 @@ test("worker spawned with TRACEPARENT continues the delegation span", async () =
   }
   assert.equal(second.parentSpanId, replay.delegation.spanId);
   assert.equal(second.delegatedBy, "chief-of-staff");
+});
+
+test("a worker's child gets a span-id block nested under its parent", async () => {
+  const span = {
+    traceId: "ab".repeat(16),
+    spanId: "cd".repeat(8),
+    flags: "01",
+    traceState: "tracefleet=delegator:chief-of-staff;worker:1",
+  };
+  async function readState() {
+    const child = spawnWithTrace(span, process.execPath, ["-e", "process.stdout.write(process.env.TRACESTATE ?? '')"], {
+      env: { PATH: process.env.PATH ?? "", TRACESTATE: "tracefleet=delegator:someone-else;worker:9" },
+    });
+    const result = await collect(child);
+    assert.equal(result.code, 0, result.stderr);
+    return result.stdout;
+  }
+  const first = await readState();
+  const second = await readState();
+  assert.match(first, /^tracefleet=delegator:chief-of-staff;worker:1\.\d+$/);
+  assert.match(second, /^tracefleet=delegator:chief-of-staff;worker:1\.\d+$/);
+  assert.notEqual(first, second);
+  const parentStart = spanStartFromTracestate(span.traceState);
+  const firstStart = spanStartFromTracestate(first);
+  const secondStart = spanStartFromTracestate(second);
+  assert.notEqual(firstStart, parentStart);
+  assert.notEqual(secondStart, parentStart);
+  assert.notEqual(firstStart, secondStart);
 });
 
 test("traceEnv drops tracestate that belongs to a different trace", () => {

@@ -110,7 +110,7 @@ export function configuredOtlpEndpoint(env = process.env) {
 
 export function createExporter({ jsonlPath, otlpEndpoint = null, otlpTimeoutMs = 200 } = {}) {
   mkdirSync(dirname(jsonlPath), { recursive: true });
-  writeFileSync(jsonlPath, "", { flag: "wx" });
+  writeFileSync(jsonlPath, "", { flag: "wx", mode: 0o600 });
   const endpoint = typeof otlpEndpoint === "string" && otlpEndpoint.trim() ? otlpEndpoint.trim() : null;
   const pending = [];
 

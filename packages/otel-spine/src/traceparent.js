@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
 const DELEGATOR = /(?:^|,)tracefleet=delegator:([a-z0-9-]+)/;
 const TRACEFLEET_MEMBER = /(?:^|,)tracefleet=([^,]*)/;
-const WORKER_ORDINAL = /(?:^|;)worker:(\d+)/;
+const WORKER_ORDINAL = /(?:^|;)worker:([0-9.]+)/;
 const SPAN_ID_BLOCK = 4096;
 
 let spawnOrdinal = 0;
@@ -42,15 +42,34 @@ export function spanStartFromTracestate(traceState) {
   if (!member) return 1;
   const worker = WORKER_ORDINAL.exec(member[1]);
   if (!worker) return 1;
-  const ordinal = Number(worker[1]);
-  if (!Number.isSafeInteger(ordinal) || ordinal < 1) return 1;
-  return ordinal * SPAN_ID_BLOCK + 1;
+  const parts = worker[1].split(".");
+  let start = 1;
+  let stride = SPAN_ID_BLOCK;
+  for (const part of parts) {
+    if (!/^[1-9]\d*$/.test(part)) return 1;
+    const ordinal = Number(part);
+    if (!Number.isSafeInteger(ordinal) || stride > Number.MAX_SAFE_INTEGER / ordinal) return 1;
+    const add = ordinal * stride;
+    if (start > Number.MAX_SAFE_INTEGER - add) return 1;
+    start += add;
+    if (stride > Number.MAX_SAFE_INTEGER / SPAN_ID_BLOCK) break;
+    stride *= SPAN_ID_BLOCK;
+  }
+  return start;
+}
+
+function inheritedWorkerPath(traceState) {
+  const member = TRACEFLEET_MEMBER.exec(typeof traceState === "string" ? traceState : "");
+  const worker = WORKER_ORDINAL.exec(member?.[1] ?? "");
+  return worker?.[1] ?? "";
 }
 
 function withWorkerOrdinal(traceState, ordinal) {
   const member = TRACEFLEET_MEMBER.exec(typeof traceState === "string" ? traceState : "");
-  const body = (member?.[1] ?? "").replace(/(?:^|;)worker:\d+/g, "").replace(/^;+|;+$/g, "");
-  const value = body ? `${body};worker:${ordinal}` : `worker:${ordinal}`;
+  const body = (member?.[1] ?? "").replace(/(?:^|;)worker:[0-9.]+/g, "").replace(/^;+|;+$/g, "");
+  const inherited = inheritedWorkerPath(traceState);
+  const path = inherited ? `${inherited}.${ordinal}` : String(ordinal);
+  const value = body ? `${body};worker:${path}` : `worker:${path}`;
   return `tracefleet=${value}`;
 }
 

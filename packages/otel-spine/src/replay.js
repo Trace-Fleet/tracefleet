@@ -91,9 +91,13 @@ export function replayRecords(records, { ids = createIds(), exporter = null } = 
   return { spans, root, delegation, worker, env };
 }
 
+export function freshJsonlPath() {
+  return join(mkdtempSync(join(tmpdir(), "tracefleet-replay-")), "spans.jsonl");
+}
+
 export async function replayDemo({
   fixtureDir = defaultFixtureDir(),
-  jsonlPath = join(tmpdir(), "tracefleet-replay.jsonl"),
+  jsonlPath = freshJsonlPath(),
   otlpEndpoint = null,
   otlpTimeoutMs = 200,
 } = {}) {
@@ -119,7 +123,7 @@ function isDirectRun() {
 }
 
 async function main() {
-  const jsonlPath = join(mkdtempSync(join(tmpdir(), "tracefleet-replay-")), "spans.jsonl");
+  const jsonlPath = freshJsonlPath();
   const result = await replayDemo({
     jsonlPath,
     otlpEndpoint: configuredOtlpEndpoint(),

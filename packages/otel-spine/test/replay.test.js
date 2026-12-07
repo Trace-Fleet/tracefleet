@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { replayDemo } from "../src/replay.js";
 
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const replayScript = join(packageRoot, "src", "replay.js");
@@ -64,4 +65,15 @@ test("demo script prints one nested chief-of-staff to tool trace", () => {
   assert.equal(spans.length, rows.length);
   assert.deepEqual(spans.map((span) => span.traceId), rows.map(() => traceId));
   assert.equal(spans.at(-1).attributes["gen_ai.tool.call.id"], "call-2a4409e1-8146-4e31-b4d8-6459efcb0997-0");
+  assert.equal(statSync(jsonlPath).mode & 0o077, 0);
+});
+
+test("replayDemo can run twice without reusing a temp file", async () => {
+  const first = await replayDemo();
+  const second = await replayDemo();
+  assert.notEqual(first.jsonlPath, second.jsonlPath);
+  assert.equal(readFileSync(first.jsonlPath, "utf8").trim().split("\n").length, first.spans.length);
+  assert.equal(readFileSync(second.jsonlPath, "utf8").trim().split("\n").length, second.spans.length);
+  assert.equal(statSync(first.jsonlPath).mode & 0o077, 0);
+  assert.equal(statSync(second.jsonlPath).mode & 0o077, 0);
 });
