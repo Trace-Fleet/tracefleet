@@ -43,7 +43,7 @@ A license line in the first 20 lines that matches `copyright`, `SPDX-License-Ide
 
 ## Merge gate
 
-Checks being green is not enough. Before marking a pull request ready or merging it, on that exact head:
+Checks being green is not enough. Immediately before marking a pull request ready or merging it, on that exact head:
 
 1. Unresolved Bugbot review threads are empty.
 2. Open code-scanning alerts on that head are empty.

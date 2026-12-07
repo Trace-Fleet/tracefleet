@@ -10,7 +10,7 @@ Current description, left as it is:
 
 Proposed description:
 
-> OpenTelemetry decision-replay layer for multi-agent fleets. Pre-1.0.
+> OpenTelemetry decision-replay for multi-agent fleets on the pstack stack. Pre-1.0.
 
 ## Website
 

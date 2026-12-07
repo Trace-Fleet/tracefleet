@@ -1,8 +1,30 @@
 # tracefleet
 
-Tracefleet is an OpenTelemetry decision-replay layer for multi-agent fleets. `packages/otel-spine` records a chief-of-staff span, propagates [W3C Trace Context](https://www.w3.org/TR/trace-context/) to a worker, and attaches GenAI semantic-convention spans for the worker's model and tool calls. The spine was written in this repository. It is not derived from another OpenTelemetry kit.
+Tracefleet is an OpenTelemetry decision-replay layer for multi-agent fleets on the [pstack](https://github.com/cursor/plugins/tree/main/pstack) stack. `packages/otel-spine` records a chief-of-staff span, propagates [W3C Trace Context](https://www.w3.org/TR/trace-context/) to a worker, and attaches GenAI semantic-convention spans for the worker's model and tool calls. The spine was written in this repository. It is not derived from another OpenTelemetry kit.
 
-Status is pre-1.0. Workspace packages are version `0.0.0`. Milestone 1 is the replay spine on `main`. There is no release tag. The roadmap and standing rules are in [HANDOFF.md](HANDOFF.md).
+Status is pre-1.0. Workspace packages are version `0.0.0`. There is no release tag. The roadmap and standing rules are in [HANDOFF.md](HANDOFF.md). Git is the only source of truth: no Neon, Mem0, or other external memory store ([HANDOFF.md](HANDOFF.md)).
+
+## Milestone 1
+
+Milestone 1 is the nested chief-of-staff to worker replay. [HANDOFF.md](HANDOFF.md) names the target as a 90-second replay. The recording is not in this repository.
+
+On `main`, `pnpm replay` prints five spans that share one trace id. [packages/otel-spine/test/replay.test.js](packages/otel-spine/test/replay.test.js) locks the chain:
+
+`invoke_agent chief-of-staff` > `subagent worker` > `invoke_agent worker` > `chat grok-4.7` > `execute_tool run_terminal_command`
+
+The handoff between those processes is a W3C `traceparent` (`00-<32 hex>-<16 hex>-<2 hex>`) plus `tracestate`. See [packages/otel-spine/src/traceparent.js](packages/otel-spine/src/traceparent.js).
+
+[Draft #5](https://github.com/Trace-Fleet/tracefleet/pull/5) pins one captured run in its dashboard file, [tracefleet-replay.json](https://github.com/Trace-Fleet/tracefleet/blob/ffcf5bef2db802245b9c5702c10bf77177a7751f/ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json). That file is not on `main`. Its description calls the demo a 90-second nested replay. The trace id is `c00182b3d004fe45633de82a97d9b21e`. The panel lists the same five span names and a root duration of 8148ms, from a headless grok run on 2026-12-06.
+
+## How the spine works
+
+`packages/otel-spine` does not read a trace id from the Grok log fixture. Those records have empty trace and span ids, so [replay.js](packages/otel-spine/src/replay.js) creates the trace.
+
+`replayRecords` opens an agent span named `invoke_agent chief-of-staff` and a child span named `subagent worker`. It puts that child into `TRACEPARENT` and `TRACESTATE` (`tracefleet=delegator:chief-of-staff`, plus a worker ordinal) and runs the worker under that parent. The worker opens `invoke_agent worker`.
+
+[attach.js](packages/otel-spine/src/attach.js) sorts `grok_code.*` records by `event.sequence` and hangs them on the worker tree. `session_start`, `model_switched`, and `session_end` stay on the agent span. `user_prompt`, `api_request`, `turn_completed`, and `assistant_response` open or extend a `chat` span. `tool_decision` and `tool_result` open or extend an `execute_tool` span under that chat span. Token counts from `grok_code.api_request` are summed onto `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`.
+
+[identity.js](packages/otel-spine/src/identity.js) drops three identity keys, built there with `join` so the dotted names are not stored as literals, before a span is written. [export.js](packages/otel-spine/src/export.js) writes one JSON object per line to a new file, mode `0600`, under the system temp directory. It posts OTLP JSON only when `TRACEFLEET_OTLP_ENDPOINT` is an `http` or `https` URL. The replay does not call a model.
 
 ## Architecture
 
@@ -13,17 +35,13 @@ flowchart TD
   chief --> delegation["subagent span: worker"]
   delegation --> env["TRACEPARENT and TRACESTATE"]
   env --> worker["agent span: worker"]
-  worker --> llm["llm chat spans"]
-  llm --> tool["tool spans"]
+  worker --> llm["chat span"]
+  llm --> tool["execute_tool span"]
   replay --> jsonl["spans.jsonl mode 0600 under the system temp directory"]
   replay --> otlp["OTLP HTTP only when TRACEFLEET_OTLP_ENDPOINT is set"]
 ```
 
-`replayRecords` opens the chief-of-staff span and a delegation span, then passes that parent to the worker through `TRACEPARENT`. `tracestate` carries `tracefleet=delegator:chief-of-staff` and a worker ordinal so a spawned process does not reuse span ids. The worker attaches scrubbed `grok_code` log records in `event.sequence` order. Agent records stay on the worker span. Prompt records become `chat` spans. Tool records become `execute_tool` spans under the chat span.
-
-Span names and `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens` follow the [OpenTelemetry GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/). Delegation and session fields are `tracefleet.delegated_to`, `tracefleet.delegated_by`, `tracefleet.session.id`, and `tracefleet.prompt.id`. `publicAttributes` drops the account email, team identifier, and user identifier keys assembled in `packages/otel-spine/src/identity.js` before export.
-
-The exporter writes one JSON object per line and creates the file with mode `0600`. It posts OTLP JSON only when `TRACEFLEET_OTLP_ENDPOINT` is set. The replay does not call a model.
+Span names and `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens` follow the [OpenTelemetry GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/). Delegation and session fields on the spans are `tracefleet.delegated_to`, `tracefleet.delegated_by`, `tracefleet.session.id`, and `tracefleet.prompt.id`.
 
 ## Quickstart
 
@@ -34,7 +52,7 @@ pnpm install
 pnpm replay
 ```
 
-`pnpm replay` prints the span tree and the JSONL path. `pnpm test` runs the workspace tests and the repo checks. `pnpm smoke` reports whether Sentry is enabled.
+`pnpm replay` runs `packages/otel-spine/src/replay.js`. It prints the span chain, the trace id, the tree, and the JSONL path. `pnpm test` runs the workspace tests and the repo checks. `pnpm smoke` reports whether Sentry is enabled.
 
 ## Toolchain
 - `mise install` pins node 26.14.0 and pnpm 12.26.0 (see `mise.toml`).
@@ -52,6 +70,30 @@ and set the DSN. With no DSN, Sentry stays disabled and `pnpm smoke` reports `en
 the live shell aliases and reports drift. It never writes rc files.
 `alias-sync diff` exits 0 when in sync and 1 when there is drift. See [apps/alias-sync/README.md](apps/alias-sync/README.md).
 
+## Local Grafana and Tempo
+
+Not on `main`. This lands in [draft #5](https://github.com/Trace-Fleet/tracefleet/pull/5). That pull request runs Grafana 13.3.2 and Tempo 3.1.1 from Arch extra as user processes, loopback only. It does not vendor the binaries and it does not install a systemd unit. Config, ports, and the load command are in that pull request; they are not copied here.
+
+The dashboard URL in the draft is `http://127.0.0.1:3001/d/tracefleet-replay`. Tempo's OTLP HTTP port in the draft is `127.0.0.1:4318`.
+
+## Stop
+
+On `main`, the user unit is [ops/systemd/noodle-tracefleet.service](ops/systemd/noodle-tracefleet.service). Its `ExecStart` line is `/usr/bin/mise exec -C %h/code/tracefleet -- noodle start`.
+
+```sh
+systemctl --user stop noodle-tracefleet.service
+```
+
+That sends `SIGTERM` to the `noodle start` process. `ExecStopPost` closes `http://localhost:3000` only when `SERVICE_RESULT` is `success`.
+
+The clean stop is [draft #4](https://github.com/Trace-Fleet/tracefleet/pull/4), not `main`. That pull request inserts `ops/bin/noodle-tracefleet` as the main process, with `KillMode=mixed`, `KillSignal=SIGTERM`, and `TimeoutStopSec=90`. On `SIGTERM` the wrapper appends `stop-all` and `drain` to `.noodle/control.ndjson` and waits for noodle to finish the in-flight cycle and exit 0. The unit sets `Environment=NOODLE_NO_BROWSER=1` so noodle does not start dashboard Chrome inside the unit cgroup. The draft's checks keep `.noodle` state in place across that stop.
+
+## Evidence
+
+Git is the only source of truth. A claim in a change should point at something a reviewer can open: a command and its output, a version pin, a pull request, a file in git, or the dashboard file linked above. The replay recording is not in git.
+
+The merge gate is in [CONTRIBUTING.md](CONTRIBUTING.md). Immediately before marking a pull request ready or merging it, on that exact head: checks are green, unresolved Bugbot threads are empty, and open code-scanning alerts are empty.
+
 ## Repository layout
 
 | Path | What it is |
@@ -63,14 +105,6 @@ the live shell aliases and reports drift. It never writes rc files.
 | `adapters` | Noodle backlog scripts. Two match noodle 0.1.5; see [NOTICE.md](NOTICE.md). |
 | `.agents/skills` | Skill files. Most match `potetos-for-everyone` 0.1.0 or brainmaxxing `ec4d8e4`. |
 | `brain` | Notes vault. Principle notes match brainmaxxing except `brain/index.md`. |
-
-## In progress
-
-These drafts are not on `main`. Commands and paths below describe the pull requests, not the default branch.
-
-[Draft #4](https://github.com/Trace-Fleet/tracefleet/pull/4) adds `ops/bin/noodle-tracefleet` and changes `ops/systemd/noodle-tracefleet.service`. On `main` the unit runs `mise exec -- noodle start` directly. The draft makes the wrapper the main process. On `SIGTERM` it appends `stop-all` and `drain` to `.noodle/control.ndjson` and waits. The unit sets `KillMode=mixed`, `KillSignal=SIGTERM`, `TimeoutStopSec=90`, and `Environment=NOODLE_NO_BROWSER=1`. A cycle that fails on its own still exits non-zero. `ExecStopPost` still closes `http://localhost:3000` only when `SERVICE_RESULT` is `success`.
-
-[Draft #5](https://github.com/Trace-Fleet/tracefleet/pull/5) adds loopback Grafana and Grafana Tempo config under `ops/observability`, plus `ops/bin/tracefleet-observability`. Grafana is an anonymous Viewer on `127.0.0.1:3001`. Tempo HTTP is `127.0.0.1:3200`, gRPC is `127.0.0.1:9095`, and OTLP HTTP is `127.0.0.1:4318`. State goes under `${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet`. The binaries are not in this repository. `node packages/otel-spine/demo/load-spans.mjs` in that draft posts a `spans.jsonl` directory to the local OTLP port. The dashboard path in the draft is `http://127.0.0.1:3001/d/tracefleet-replay`.
 
 ## Contributing
 

@@ -10,7 +10,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Added
 
-- Open-source docs: README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, SUPPORT, NOTICE, this changelog, issue templates, and a pull request template.
+- Open-source docs: README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, SUPPORT, NOTICE, this changelog, issue templates, and a pull request template. The README covers the milestone 1 replay, the draft #5 example trace, and the noodle stop.
 - `@tracefleet/otel-spine`: chief-of-staff to worker replay, W3C `traceparent` propagation, GenAI span attributes, owner-only JSONL export, and optional OTLP (`181ecba`).
 - `@tracefleet/alias-sync`: report-only alias diff.
 - `@tracefleet/telemetry`: Sentry init, disabled when `SENTRY_DSN` is unset.

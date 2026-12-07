@@ -10,8 +10,8 @@ These repositories were evaluated while the spine was written. No file in this t
 
 | Project | URL | Snapshot compared | License | Result |
 | --- | --- | --- | --- | --- |
-| agent-otel-kit | https://github.com/s3onghyun/agent-otel-kit | `fb115fe62993f5eaa8bc648ee5f37151c489d892` (`docs: add brew trust step for Homebrew 6.0+ tap trust`, 2026-12-01) | Apache-2.0. The LICENSE appendix copyright line is the unfilled template `Copyright [yyyy] [name of copyright owner]`. Author login `s3onghyun`. Go collector stack. | 92 upstream files, 0 identical. Not a code base for `packages/otel-spine`. |
-| hermes-otel | https://github.com/briancaffey/hermes-otel | `ead500947cffdfc8307ec55fb150d9fbc720e781` | Apache-2.0. Python plugin. | 1534 upstream files, 0 identical. |
+| agent-otel-kit | https://github.com/s3onghyun/agent-otel-kit | [`fb115fe62993f5eaa8bc648ee5f37151c489d892`](https://github.com/s3onghyun/agent-otel-kit/commit/fb115fe62993f5eaa8bc648ee5f37151c489d892) (`docs: add brew trust step for Homebrew 6.0+ tap trust`, 2026-12-01) | Apache-2.0. The LICENSE appendix copyright line is the unfilled template `Copyright [yyyy] [name of copyright owner]`. Author login `s3onghyun`. Go collector stack. | 92 upstream files, 0 identical. Not a code base for `packages/otel-spine`. |
+| hermes-otel | https://github.com/briancaffey/hermes-otel | [`ead500947cffdfc8307ec55fb150d9fbc720e781`](https://github.com/briancaffey/hermes-otel/commit/ead500947cffdfc8307ec55fb150d9fbc720e781) | Apache-2.0. Python plugin. | 1534 upstream files, 0 identical. |
 
 The only shared long lines with hermes-otel are the standard MIT permission sentences in this repository's LICENSE and in `docker-compose/lgtm/grafana-dashboards/LICENSE-claude-code-metrics-prometheus.txt` inside that snapshot. The copyright line in this repository is `Copyright (c) 2026 Trace Fleet`, not a line from that file.
 
@@ -23,7 +23,7 @@ The only shared long lines with hermes-otel are the standard MIT permission sent
 - [OpenTelemetry GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/). The attribute registry now points at [open-telemetry/semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai) (Apache-2.0). The spine sets `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`. It does not vendor that repository.
 - [OpenTelemetry JavaScript](https://github.com/open-telemetry/opentelemetry-js) is Apache-2.0. `packages/otel-spine` does not depend on it. `@opentelemetry/api@1.10.0` is in the lockfile because `@sentry/node` depends on it. See the dependency list below.
 - [Grafana](https://github.com/grafana/grafana) is AGPL-3.0. [Grafana Tempo](https://github.com/grafana/tempo) is AGPL-3.0-only, with Apache-2.0 exceptions for `operations/` and `pkg/tempopb` recorded in [Tempo's LICENSING.md](https://github.com/grafana/tempo/blob/main/LICENSING.md). Neither binary nor source tree is in this repository. Draft [#5](https://github.com/Trace-Fleet/tracefleet/pull/5) configures them as local loopback processes. That draft is not on `main`.
-- [noodle](https://github.com/poteto/noodle) v0.1.5 (`eaa1d5cce36f73e33e81d4855bb2fc47e33d0b24`) is MIT, `Copyright (c) 2026 Lauren Tan`. `mise.toml` pins `github:poteto/noodle` at `0.1.5`. The CLI source is not vendored. Two adapter scripts were copied; those are listed under copied code. The skill at `.agents/skills/noodle/` is not byte-identical to any file in that tag.
+- [noodle](https://github.com/poteto/noodle) v0.1.5 ([`eaa1d5cce36f73e33e81d4855bb2fc47e33d0b24`](https://github.com/poteto/noodle/commit/eaa1d5cce36f73e33e81d4855bb2fc47e33d0b24)) is MIT, `Copyright (c) 2026 Lauren Tan`. `mise.toml` pins `github:poteto/noodle` at `0.1.5`. The CLI source is not vendored. Two adapter scripts were copied; those are listed under copied code. The skill at `.agents/skills/noodle/` is not byte-identical to any file in that tag.
 - [pstack](https://github.com/cursor/plugins/tree/main/pstack) is MIT, `Copyright (c) 2026 Lauren Tan` ([LICENSE](https://github.com/cursor/plugins/blob/main/pstack/LICENSE)). This repository does not contain a copy of the pstack tree. The skill files that were copied came from `potetos-for-everyone`, whose license names portions derived from pstack. See the next section.
 
 ## Copied or derived
@@ -77,7 +77,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### brainmaxxing `ec4d8e43dee639d6f5d94aed3ca16af7b298ecfc`
+### brainmaxxing [`ec4d8e43dee639d6f5d94aed3ca16af7b298ecfc`](https://github.com/poteto/brainmaxxing/commit/ec4d8e43dee639d6f5d94aed3ca16af7b298ecfc)
 
 Repository: <https://github.com/poteto/brainmaxxing>
 
@@ -152,7 +152,7 @@ The same MIT license and `Copyright (c) 2026 Lauren Tan` as the brainmaxxing blo
 
 ## Dependencies
 
-Licenses are the `license` field from `https://registry.npmjs.org/<name>/<version>` for each package key in `pnpm-lock.yaml`. Direct dependencies are the `dependencies` fields in `package.json`.
+Licenses are the `license` field on each package's npm registry page for the version in `pnpm-lock.yaml`. Direct dependencies are the `dependencies` fields in `package.json`.
 
 ### Direct
 

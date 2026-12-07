@@ -1,7 +1,7 @@
 # Tracefleet — Full Project Handoff
 Owner: Tracefleet Lead · Received 2026-12-06 9:50 AM ET (t10u)
 Status: Clean-slate start (Omarchy fresh install in progress)
-Source of truth: This document + Git
+Source of truth: Git. This file is a plan in the repository, not a second store.
 
 ## Goal
 Build an OpenTelemetry-based decision-replay observability layer for multi-agent fleets running on the Lauren Tan / pstack stack (Omarchy + potetos-for-everyone).
