@@ -1,0 +1,170 @@
+#!/bin/sh
+set -eu
+
+here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+root=$(CDPATH='' cd -- "$here/../.." && pwd)
+grafana_ini=$root/ops/observability/grafana/grafana.ini
+tempo_yaml=$root/ops/observability/tempo/tempo.yaml
+provisioning=$root/ops/observability/grafana/provisioning
+dashboards=$provisioning/dashboards
+homepath=${GRAFANA_HOMEPATH:-/usr/share/grafana}
+
+usage() {
+  printf 'usage: tracefleet-observability up [--foreground] | down\n' >&2
+  exit 2
+}
+
+resolve_state() {
+  raw=${TRACEFLEET_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet}
+  mkdir -p "$raw"
+  CDPATH='' cd -- "$raw" && pwd
+}
+
+prepare_env() {
+  TRACEFLEET_STATE=$(resolve_state)
+  export TRACEFLEET_STATE
+  export TRACEFLEET_PROVISIONING=$provisioning
+  export TRACEFLEET_DASHBOARDS=$dashboards
+  if [ -z "${XDG_STATE_HOME:-}" ]; then
+    XDG_STATE_HOME=$HOME/.local/state
+    export XDG_STATE_HOME
+  fi
+  mkdir -p \
+    "$TRACEFLEET_STATE/grafana/data" \
+    "$TRACEFLEET_STATE/grafana/logs" \
+    "$TRACEFLEET_STATE/grafana/plugins" \
+    "$TRACEFLEET_STATE/tempo/live-store/shutdown-marker" \
+    "$TRACEFLEET_STATE/tempo/live-store/traces" \
+    "$TRACEFLEET_STATE/tempo/scheduler" \
+    "$TRACEFLEET_STATE/tempo/block-builder" \
+    "$TRACEFLEET_STATE/tempo/wal" \
+    "$TRACEFLEET_STATE/tempo/blocks" \
+    "$TRACEFLEET_STATE/run"
+  pid_grafana=$TRACEFLEET_STATE/run/grafana.pid
+  pid_tempo=$TRACEFLEET_STATE/run/tempo.pid
+  log_grafana=$TRACEFLEET_STATE/grafana/logs/server.log
+  log_tempo=$TRACEFLEET_STATE/tempo/tempo.log
+}
+
+require_bin() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    printf 'tracefleet-observability: %s not found; install with: sudo pacman -S --needed grafana tempo\n' "$1" >&2
+    exit 1
+  fi
+}
+
+pid_alive() {
+  file=$1
+  if [ ! -f "$file" ]; then
+    return 1
+  fi
+  pid=$(cat "$file" 2>/dev/null || true)
+  if [ -z "${pid:-}" ]; then
+    return 1
+  fi
+  kill -0 "$pid" 2>/dev/null
+}
+
+stop_pid() {
+  name=$1
+  file=$2
+  if [ ! -f "$file" ]; then
+    printf '%s stopped\n' "$name"
+    return 0
+  fi
+  pid=$(cat "$file" 2>/dev/null || true)
+  if [ -n "${pid:-}" ] && kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 20 ]; do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        break
+      fi
+      i=$((i + 1))
+      sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$file"
+  printf '%s stopped\n' "$name"
+}
+
+start_bg() {
+  name=$1
+  pidfile=$2
+  logfile=$3
+  workdir=$4
+  shift 4
+  if pid_alive "$pidfile"; then
+    printf '%s already running\n' "$name"
+    return 0
+  fi
+  rm -f "$pidfile"
+  mkdir -p "$(dirname "$logfile")" "$(dirname "$pidfile")"
+  nohup sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
+  echo $! >"$pidfile"
+}
+
+cmd_up() {
+  foreground=$1
+  require_bin grafana
+  require_bin tempo
+  if [ ! -d "$homepath" ]; then
+    printf 'tracefleet-observability: grafana homepath %s is missing\n' "$homepath" >&2
+    exit 1
+  fi
+  if [ ! -f "$grafana_ini" ] || [ ! -f "$tempo_yaml" ]; then
+    printf 'tracefleet-observability: config missing\n' >&2
+    exit 1
+  fi
+  prepare_env
+  if [ "$foreground" -eq 1 ]; then
+    trap 'stop_pid grafana "$pid_grafana"; stop_pid tempo "$pid_tempo"; exit 0' INT TERM
+  fi
+  start_bg tempo "$pid_tempo" "$log_tempo" "$TRACEFLEET_STATE/tempo" \
+    tempo -config.file "$tempo_yaml" -config.expand-env=true
+  start_bg grafana "$pid_grafana" "$log_grafana" "$homepath" \
+    grafana server --homepath "$homepath" --config "$grafana_ini"
+  printf 'http://127.0.0.1:3001/d/tracefleet-replay/tracefleet-replay\n'
+  if [ "$foreground" -eq 1 ]; then
+    wait || true
+    stop_pid grafana "$pid_grafana"
+    stop_pid tempo "$pid_tempo"
+  fi
+}
+
+cmd_down() {
+  prepare_env
+  stop_pid grafana "$pid_grafana"
+  stop_pid tempo "$pid_tempo"
+}
+
+if [ "$#" -lt 1 ]; then
+  usage
+fi
+cmd=$1
+shift
+case $cmd in
+  up)
+    foreground=0
+    if [ "${1:-}" = "--foreground" ]; then
+      foreground=1
+      shift
+    fi
+    if [ "$#" -ne 0 ]; then
+      usage
+    fi
+    cmd_up "$foreground"
+    ;;
+  down)
+    if [ "$#" -ne 0 ]; then
+      usage
+    fi
+    cmd_down
+    ;;
+  *)
+    usage
+    ;;
+esac

@@ -1,0 +1,13 @@
+apiVersion: 1
+
+providers:
+  - name: Tracefleet
+    orgId: 1
+    folder: Tracefleet
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    allowUiUpdates: true
+    options:
+      path: ${TRACEFLEET_DASHBOARDS}
+      foldersFromFilesStructure: false

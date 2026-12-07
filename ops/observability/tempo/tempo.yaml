@@ -1,0 +1,43 @@
+# Tempo 3.1.1 monolithic config (target=all). No Kafka.
+# Binds 127.0.0.1:3200 (http), 127.0.0.1:9095 (grpc), and 127.0.0.1:4318 (otlp http).
+# Start with -config.expand-env=true so ${TRACEFLEET_STATE} expands.
+
+target: all
+stream_over_http_enabled: true
+
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3200
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9095
+  log_level: info
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 127.0.0.1:4318
+
+live_store:
+  shutdown_marker_dir: ${TRACEFLEET_STATE}/tempo/live-store/shutdown-marker
+  wal:
+    path: ${TRACEFLEET_STATE}/tempo/live-store/traces
+
+backend_scheduler:
+  local_work_path: ${TRACEFLEET_STATE}/tempo/scheduler
+
+block_builder:
+  wal:
+    path: ${TRACEFLEET_STATE}/tempo/block-builder
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: ${TRACEFLEET_STATE}/tempo/wal
+    local:
+      path: ${TRACEFLEET_STATE}/tempo/blocks
+
+usage_report:
+  reporting_enabled: false

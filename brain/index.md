@@ -2,6 +2,7 @@
 
 ## Codebase
 - [[codebase/grok-native-otel]]
+- [[codebase/local-grafana-replay]]
 
 ## Principles
 - [[principles]]
