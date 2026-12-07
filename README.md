@@ -10,6 +10,8 @@ Milestone 1 is the nested chief-of-staff to worker replay. [HANDOFF.md](HANDOFF.
 
 ### 90-second demo
 
+https://github.com/user-attachments/assets/05cc6208-b41b-434c-89df-9729596e3124
+
 [90-second demo](docs/demos/tracefleet-demo-90s.mp4): the milestone 1 nested chief-of-staff to worker replay, trace `c00182b3d004fe45633de82a97d9b21e`, 90.2 s, 1280x720.
 
 On `main`, `pnpm replay` prints five spans that share one trace id. [packages/otel-spine/test/replay.test.js](packages/otel-spine/test/replay.test.js) locks the chain:
