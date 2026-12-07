@@ -528,8 +528,11 @@ test("help prints the policy section", async () => {
 test("the unit closes the dashboard only after a successful stop", () => {
   const text = readFileSync(unitPath, "utf8");
   assert.match(text, /^Environment=PATH=%h\/code\/tracefleet\/ops\/bin:%h\/\.local\/bin:\/usr\/local\/bin:\/usr\/bin$/m);
-  assert.match(text, /^ExecStart=\/usr\/bin\/mise exec -C %h\/code\/tracefleet -- noodle start$/m);
+  assert.match(text, /^ExecStart=%h\/code\/tracefleet\/ops\/bin\/noodle-tracefleet$/m);
+  assert.match(text, /^KillMode=mixed$/m);
+  assert.match(text, /^KillSignal=SIGTERM$/m);
+  assert.match(text, /^TimeoutStopSec=90$/m);
+  assert.match(text, /^Environment=NOODLE_NO_BROWSER=1$/m);
   assert.match(text, /ExecStopPost=\/bin\/sh -c 'if \[ "\$\$SERVICE_RESULT" = success \]; then exec %h\/code\/tracefleet\/ops\/bin\/xdg-open --close http:\/\/localhost:3000; fi'/);
-  assert.doesNotMatch(text, /NOODLE_NO_BROWSER/);
   assert.doesNotMatch(text, /^(Environment=)?(DISPLAY|WAYLAND_DISPLAY)=/m);
 });

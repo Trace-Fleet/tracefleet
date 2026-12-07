@@ -1,0 +1,93 @@
+#!/bin/sh
+set -eu
+
+here=
+case "$0" in
+  */*)
+    here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+    ;;
+  *)
+    rest=$PATH
+    while [ -n "$rest" ]; do
+      dir=${rest%%:*}
+      case "$rest" in
+        *:*) rest=${rest#*:} ;;
+        *) rest= ;;
+      esac
+      if [ -n "$dir" ] && [ -x "$dir/noodle-tracefleet" ] && [ ! -d "$dir/noodle-tracefleet" ]; then
+        here=$(CDPATH='' cd -- "$dir" && pwd)
+        break
+      fi
+    done
+    ;;
+esac
+if [ -z "$here" ]; then
+  printf '%s\n' 'noodle-tracefleet: cannot find its own directory' >&2
+  exit 127
+fi
+
+if [ "$#" -gt 1 ]; then
+  printf '%s\n' 'noodle-tracefleet: expected one project directory' >&2
+  exit 2
+fi
+if [ "$#" -eq 1 ]; then
+  root=$(CDPATH='' cd -- "$1" && pwd)
+else
+  root=$(CDPATH='' cd -- "$here/../.." && pwd)
+fi
+runtime=$root/.noodle
+requested=0
+
+drop_stale_stops() {
+  control=$runtime/control.ndjson
+  [ -f "$control" ] || return 0
+  mkdir -p "$runtime"
+  touch "$runtime/control.lock"
+  tmp=$(mktemp)
+  {
+    flock 9
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in
+        *tracefleet-stop-all-*|*tracefleet-drain-*)
+          ;;
+        *)
+          [ -n "$line" ] || continue
+          printf '%s\n' "$line" >> "$tmp"
+          ;;
+      esac
+    done < "$control"
+    mv "$tmp" "$control"
+  } 9>>"$runtime/control.lock"
+}
+
+request_stop() {
+  if [ "$requested" -eq 1 ]; then
+    return 0
+  fi
+  requested=1
+  mkdir -p "$runtime"
+  touch "$runtime/control.lock"
+  stamp=$(date +%s%N)-$$
+  {
+    flock 9
+    printf '%s\n' \
+      "{\"id\":\"tracefleet-stop-all-$stamp\",\"action\":\"stop-all\"}" \
+      "{\"id\":\"tracefleet-drain-$stamp\",\"action\":\"drain\"}" \
+      >> "$runtime/control.ndjson"
+  } 9>>"$runtime/control.lock"
+}
+
+drop_stale_stops
+trap request_stop TERM INT
+
+mise exec -C "$root" -- noodle start &
+child=$!
+status=0
+while kill -0 "$child" 2>/dev/null; do
+  if wait "$child"; then
+    status=0
+  else
+    status=$?
+  fi
+done
+exit "$status"
