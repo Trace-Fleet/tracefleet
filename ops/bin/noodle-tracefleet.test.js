@@ -170,6 +170,7 @@ test("the unit stops through the launch wrapper", () => {
   assert.match(text, /^KillMode=mixed$/m);
   assert.match(text, /^KillSignal=SIGTERM$/m);
   assert.match(text, /^TimeoutStopSec=90$/m);
+  assert.match(text, /^Environment=NOODLE_NO_BROWSER=1$/m);
   assert.match(text, /ExecStopPost=\/bin\/sh -c 'if \[ "\$\$SERVICE_RESULT" = success \]; then exec %h\/code\/tracefleet\/ops\/bin\/xdg-open --close http:\/\/localhost:3000; fi'/);
   assert.doesNotMatch(text, /SuccessExitStatus/);
   assert.doesNotMatch(text, /noodle start/);

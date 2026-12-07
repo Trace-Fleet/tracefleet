@@ -7,6 +7,7 @@ WorkingDirectory=%h/code/tracefleet
 Environment=PATH=%h/code/tracefleet/ops/bin:%h/.local/bin:/usr/local/bin:/usr/bin
 Environment=TZ=America/New_York
 Environment=NOODLE_TODOS_FILE=/dev/null
+Environment=NOODLE_NO_BROWSER=1
 ExecStartPre=/bin/sh -c 'i=0; while [ "$i" -lt 120 ]; do getent hosts github.com >/dev/null && exit 0; i=$((i+1)); sleep 1; done; exit 1'
 TimeoutStartSec=180
 ExecStart=%h/code/tracefleet/ops/bin/noodle-tracefleet

@@ -228,6 +228,10 @@ step_noodle() {
     printf 'scheduling is not limited to fleet-check and pr-sampler\n' >&2
     return 1
   fi
+  if ! grep -qx 'Environment=NOODLE_NO_BROWSER=1' "$unit"; then
+    printf 'unit must set Environment=NOODLE_NO_BROWSER=1\n' >&2
+    return 1
+  fi
   if [[ ! -f .noodle.toml ]]; then
     write_noodle_toml
     return 0

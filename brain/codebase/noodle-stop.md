@@ -5,3 +5,4 @@
 - `systemctl stop` then stores `Result=exit-code` and `ExecMainStatus=1`. `ExecStopPost` runs, and its `SERVICE_RESULT=success` check does not close the dashboard.
 - `ops/bin/noodle-tracefleet` is the unit main process. `KillMode=mixed` delivers SIGTERM only to that process. The wrapper appends a new `stop-all` and `drain` to `.noodle/control.ndjson` and waits. Noodle finishes the in-flight adapter, then exits 0. A repeated stop needs a new command id; noodle drops ids already present in `control-ack.ndjson`.
 - `TimeoutStopSec=90`. If that cycle does not return, systemd SIGKILLs the cgroup and the unit times out.
+- The unit sets `Environment=NOODLE_NO_BROWSER=1`. Without it, noodle starts dashboard Chrome in the unit cgroup. A stop then kills Chrome's helpers and Chrome dumps core with SIGTRAP. `ExecStopPost` still closes `http://localhost:3000` after a successful stop.
