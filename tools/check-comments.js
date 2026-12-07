@@ -371,6 +371,7 @@ function scanShellRegion(state, closer) {
       state.i += 1;
       return;
     }
+    if (commandPos && !/[\sA-Za-z_;&|{}()<>!#]/.test(ch)) commandPos = false;
     if (ch === "\\") {
       bump(state, 2);
       continue;

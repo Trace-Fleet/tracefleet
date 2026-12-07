@@ -83,6 +83,15 @@ test("an assignment prefix does not hide the following case", () => {
   assert.deepEqual(bodies(shellComments(text)), [" real"]);
 });
 
+test("a command named by a path or punctuation ends command position", () => {
+  for (const command of ["/bin/echo", "./run", '"cmd"', "$cmd"]) {
+    const dropped = `echo "$(FOO=bar ${command} case x)" # after\n# real\n`;
+    assert.deepEqual(bodies(shellComments(dropped)), [" after", " real"], command);
+    const quoted = `echo "$(FOO=bar ${command} case x) # in string"\n# real\n`;
+    assert.deepEqual(bodies(shellComments(quoted)), [" real"], command);
+  }
+});
+
 test("an argument named if does not start a case", () => {
   const text = 'echo "$(echo if case)"\n# real\n';
   assert.deepEqual(bodies(shellComments(text)), [" real"]);
