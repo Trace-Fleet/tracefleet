@@ -48,7 +48,12 @@ These paths under `.agents/skills/` are not in that package: `verify-alias-sync/
 
 `AGENTS.md` in this repository is the short install marker, not a copy of the package `AGENTS.md`. The `potetos-for-everyone` block at the top of `CLAUDE.md` and `AGENTS.md` is that marker.
 
-The package is an adaptation of pstack, not a verbatim mirror. Its `NOTICE.md` records baseline commit `d7cde2b84eadbcd6fd890302c876f4436ccb6d82`. Its `UPSTREAM.json` records baseline commit `71ed0d1076fec562c1b74ee353121a8d00f75382`. This tree was not byte-compared to either pstack commit. See "To confirm".
+The package is an adaptation of pstack, not a verbatim mirror. The 0.1.0 tarball names two pstack commits. Both are relevant. They are not two skill trees.
+
+- Initial adaptation baseline, from the package `NOTICE.md`: [`d7cde2b84eadbcd6fd890302c876f4436ccb6d82`](https://github.com/cursor/plugins/commit/d7cde2b84eadbcd6fd890302c876f4436ccb6d82) (2026-09-08T00:00:12Z). Message: `pstack: replace semicolons, em dashes, and connector colons in skill prose with periods or commas (#331)`. It edits 65 markdown files under `pstack/`. potetos commit [`ec65ed59a05a`](https://github.com/TheOnlyFusionCube/potetos-for-everyone/commit/ec65ed59a05a) (2026-09-08T08:18:59Z, `Init upload`) wrote that pin into `NOTICE.md` and into `UPSTREAM.json`. `NOTICE.md` was not edited again through 0.1.0.
+- Sync baseline, from `UPSTREAM.json` in the same tarball: [`71ed0d1076fec562c1b74ee353121a8d00f75382`](https://github.com/cursor/plugins/commit/71ed0d1076fec562c1b74ee353121a8d00f75382) (2026-09-08T05:16:53Z). Message: `chore(pstack): bump to 0.15.0 and sync README/docs counts (#333)`. It is one commit ahead of `d7cde2b` and edits `pstack/.cursor-plugin/plugin.json`, `pstack/README.md`, and three files under `pstack/docs/guide/`. It does not edit `pstack/skills`. potetos commit [`f096f6155708`](https://github.com/TheOnlyFusionCube/potetos-for-everyone/commit/f096f6155708) (2026-09-08T23:08:19Z, `feat: sync upstream pstack 0.15.0 and provide zero-friction installer defaults`) changed `UPSTREAM.json` `baseline_commit` from `d7cde2b` to this commit. That value is what 0.1.0 ships. `UPSTREAM.json` is the later of the two pin files.
+
+`git diff d7cde2b 71ed0d1 -- pstack/skills` is empty, so the skill bytes are the same at both pins. The 70 files in the tarball `skills/` directory all exist under `pstack/skills` at that tree, and none of the 70 are byte-identical to pstack. 52 other paths under `pstack/skills` (references and scripts) are not in the tarball. Of those 70, 67 match this repository byte for byte and the three listed above were edited here.
 
 Upstream license text, preserved for the copied skill files:
 
@@ -198,7 +203,6 @@ Optional platform packages of `oxc-parser`, each MIT on the registry: `@oxc-pars
 
 ## To confirm
 
-- Which pstack commit `potetos-for-everyone` 0.1.0 tracked. `NOTICE.md` in the tarball says `d7cde2b84eadbcd6fd890302c876f4436ccb6d82`. `UPSTREAM.json` in the same tarball says `71ed0d1076fec562c1b74ee353121a8d00f75382`. This tree was not diffed against either commit.
 - `todos.md` still has an open item that names a `Trace-Fleet/agent-otel-kit` integration. That repository was not visible to the GitHub API used for this note (`scm_repo_not_accessible`). No such code is in this tree. `todos.md` was not edited.
 
 ## SPDX
