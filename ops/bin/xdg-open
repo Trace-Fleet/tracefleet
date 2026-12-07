@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+here=
+case "$0" in
+  */*)
+    here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+    ;;
+  *)
+    rest=$PATH
+    while [ -n "$rest" ]; do
+      dir=${rest%%:*}
+      case "$rest" in
+        *:*) rest=${rest#*:} ;;
+        *) rest= ;;
+      esac
+      if [ -n "$dir" ] && [ -x "$dir/xdg-open" ] && [ ! -d "$dir/xdg-open" ]; then
+        here=$(CDPATH='' cd -- "$dir" && pwd)
+        break
+      fi
+    done
+    ;;
+esac
+if [ -z "$here" ]; then
+  printf 'xdg-open: cannot find its own directory\n' >&2
+  exit 127
+fi
+root=$(CDPATH='' cd -- "$here/../.." && pwd)
+exec mise exec -C "$root" -- node "$here/xdg-open.mjs" "$@"

@@ -1,0 +1,77 @@
+# Tracefleet — Full Project Handoff
+Owner: Tracefleet Lead · Human: Ryan Knox · Received 2026-12-06 9:50 AM ET (t10u)
+Status: Clean-slate start (Omarchy fresh install in progress)
+Source of truth: This document + Git
+
+## Goal
+Build an OpenTelemetry-based decision-replay observability layer for multi-agent fleets running on the Lauren Tan / pstack stack (Omarchy + potetos-for-everyone).
+PoC target: a 90-second nested trace replay (chief-of-staff → worker) submitted to Grok for Builders.
+
+## Standing Rules
+- Git is the only source of truth. No Neon, Mem0, external memory stores, or old-project connectors.
+- Verification-first. Nothing ships without evidence.
+- Every correction becomes an automated regression test before the PR closes.
+  1. Catch it: a test that fails on the broken behavior.
+  2. Fix the cause.
+  3. Commit that test with the fix. It passes after and fails before.
+  Example: `563697e` (`fix(alias-sync): exit 2 when the live file cannot be read`) adds the missing `--live` case to `apps/alias-sync/test/cli.test.js`. A doc-only or untestable fix uses the `no-regression-test` label instead of a test file.
+- Ban comments in code. Agents treat a comment as permission to ship a workaround instead of fixing the cause (Lauren Tan, "All Code Is Slop (Except Mine)", AI Engineer CODE, Nov 11). Encode the constraint as a lint whose error names the fix, a test, a type, or a clearer name.
+- Delete a bad pattern. The repo is the agent's largest input, so an old workaround teaches the next agent to repeat it (same talk). Remove it. Never comment it out.
+- Hard isolation from any personal lane.
+- Only act on Ryan's explicit yes in chat.
+- Follow Tan's method: marketplace installs first, then skills, then bots defined by reverse-interview (Dr Eggbot pattern).
+- When creating or recommending bots: pull Lauren Tan's stack (pstack + potetos-for-everyone) and any of her published marketplace bots first. For anything missing, use the Dr Eggbot reverse-interview flow. Do not hand-write personas.
+
+## Circle Back
+- Lauren Tan's Dune framework. Parked as a post-Builders item: an architecture rewrite that organizes code around features and typed interfaces, run as a week-three experiment only after the replay layer is proven. Status: not started. Do not start it.
+
+## Browser policy for noodle
+
+`ops/bin/xdg-open` is a shell shim that runs `ops/bin/xdg-open.mjs` with `mise exec`, so the noodle unit gets Node 26. Http(s) URLs go to a dedicated Chrome. The profile is `${TRACEFLEET_BROWSER_PROFILE:-$HOME/.local/state/tracefleet/chrome-profile}`. It is not the everyday Chrome window or session, and logins are not shared. Keep that profile signed out of everything.
+
+The binary is the first `google-chrome-stable` on `PATH`, otherwise `google-chrome`. It is started detached only when `http://127.0.0.1:${TRACEFLEET_CDP_PORT:-9322}/json/version` is down. The flags are `--user-data-dir` for that profile, `--remote-debugging-address=127.0.0.1`, `--remote-debugging-port` (9322 unless `TRACEFLEET_CDP_PORT` is set), `--no-first-run`, and `--no-default-browser-check`. The URL is an argument, so that one window opens on the requested page. No new-window flag is added. CDP listens on 127.0.0.1, so any local process can drive this profile. `TRACEFLEET_CDP_URL`, when set, replaces that endpoint and Chrome is not launched. The tests use it.
+
+Open, close, and status take an exclusive lockfile at `${XDG_RUNTIME_DIR:-/tmp}/tracefleet-xdg-open.lock`. The file holds the holder pid; a dead pid is replaced. Except for `--help`, a run deletes `${XDG_RUNTIME_DIR:-/tmp}/tracefleet-browser` if the old marker directory is still there. Pages are `GET /json/list` entries whose `type` is `page`. An origin is `scheme://host:port`: the scheme and host are lowercased, userinfo, path, query, and fragment are dropped, and a missing port becomes 80 for http or 443 for https. A tab of that origin is moved with `Page.navigate` on its `webSocketDebuggerUrl`, then `/json/activate/<id>`. A different origin is `PUT /json/new?<url>` in the same window. If the launch tab is not listed within a few seconds, the stand-in creates it the same way. A startup tab at `about:blank`, `chrome://newtab`, or `chrome://new-tab-page` is closed once a requested page is open.
+
+`--close <url-or-origin>` closes every page tab of that origin with `/json/close/<id>`. `--close-all` closes every page tab. If none remain, the stand-in sends `Browser.close` on the socket from `/json/version`, and that Chrome exits. `--status` prints the open origins, one per line. When the debugging port is down, `--close`, `--close-all`, and `--status` exit 0 and do not start Chrome. A value that is not an http(s) URL is passed to the first other `xdg-open` on `PATH`, or to `/usr/bin/xdg-open`.
+
+A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. For the dashboard, done is a deliberate stop of `noodle-tracefleet.service`: `ExecStopPost` runs `--close http://localhost:3000` only when `SERVICE_RESULT` is `success`. A crash-restart leaves the tab, and the next open navigates that same tab. Closing the window by hand exits Chrome with that window, and the next open starts it again. If the process is still up with no page tabs, the next open creates one. Only programs whose `PATH` puts `ops/bin` first are covered. The noodle unit does that. If neither Chrome binary is on `PATH`, an open fails with `xdg-open: google-chrome-stable or google-chrome not found on PATH`. The unit sets no `DISPLAY` or `WAYLAND_DISPLAY`. The user manager must already have the graphical session environment. Omarchy's uwsm does that.
+
+## Foundation Sequence (in order)
+1. mise + pnpm installed and verified.
+2. Aliases cx, cy, Grok confirmed working.
+3. pstack installed from marketplace + potetos-for-everyone (zero-dep fallback).
+4. /setup-pstack run once.
+5. brainmaxxing installed and seeded with the three standing rules.
+6. noodle installed with morning fleet-check + nightly PR-sampler skills.
+7. Verification-skill interview completed on a trivial alias-sync / hello-world app.
+8. Dr Eggbot reverse-interview used to generate the final one-job spec for Tracefleet Lead (and later the personal bot).
+
+## Observability Layer (the product)
+- Fork or adapt agent-otel-kit as the spine.
+- Borrow from hermes-otel: nested span hierarchy (agent → llm → tool / skill / subagent); W3C Trace Context propagation; non-blocking multi-backend fan-out; GenAI semantic conventions + provenance attributes.
+- Consume Grok Build's native external OTEL stream where possible (avoid re-instrumenting).
+- Decision Replay dashboard (Grafana): click a chief-of-staff span, see the full delegation tree.
+- Kill-switch scripts (fleet-stop / fleet-start) bound to Hyprland hotkeys.
+
+## 15-Day PoC Path
+- Days 1–4: Foundation (steps 1–8).
+- Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone).
+- Days 9–12: agent-otel-kit fork + GenAI/provenance attributes + W3C propagation.
+- Days 13–15: Replay dashboard + 90-second demo video + kill-switch test.
+- Then apply to Grok for Builders with repo + demo.
+
+## Bots
+- Tracefleet Lead (this bot): primary project bot; machine work, coding, verification.
+- Personal bot created last, only after the project lane is proven. Dedicated workspace, personal connectors only, native Grok Bot memory only, lane seal in the first line of instructions.
+- Bot creation happens in the Grok app (or by Leo). Tracefleet Lead does not create other bots.
+- Marketplace first: pstack is already installed. Use Dr Eggbot for new bot specs.
+
+## Tracefleet Lead owns
+Everything on the Omarchy box; the Git repo once it exists; implementation of foundation and observability layer; evidence for every claim.
+
+## Ryan owns
+Fresh Omarchy install and USB boot; GitHub org/repo creation and access grants; explicit "yes" before any destructive or external action; Grok for Builders submission; final personal-bot creation.
+
+## Next Immediate Action
+Finish the fresh Omarchy install, then confirm mise + pnpm + aliases. Report versions and status.

@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+
+id=${1:-}
+[ -n "$id" ] || { echo "id required" >&2; exit 1; }
+TODOS_FILE="${NOODLE_TODOS_FILE:-todos.md}"
+[ -f "$TODOS_FILE" ] || { echo "todos file not found" >&2; exit 1; }
+
+here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+payload=$(cat)
+title=$(printf '%s' "$payload" | "$here/json-field" title) || exit 1
+[ -n "$title" ] || { echo "title required" >&2; exit 1; }
+
+tmp="$TODOS_FILE.tmp"
+# shellcheck disable=SC2016 # node source, not a shell expansion
+BT_ID="$id" BT_TITLE="$title" BT_IN="$TODOS_FILE" BT_OUT="$tmp" node --input-type=module -e '
+import { readFileSync, writeFileSync } from "node:fs";
+const id = process.env.BT_ID;
+const title = process.env.BT_TITLE;
+const text = readFileSync(process.env.BT_IN, "utf8");
+const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const re = new RegExp("^(" + escaped + "\\. \\[[ xX]\\] ).*$", "gm");
+const next = text.replace(re, (_line, prefix) => prefix + title);
+writeFileSync(process.env.BT_OUT, next);
+'
+mv "$tmp" "$TODOS_FILE"

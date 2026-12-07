@@ -155,3 +155,14 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# tracefleet additions
+!.env.example
+.DS_Store
+
+# potetos-for-everyone:begin
+.potetos/
+# potetos-for-everyone:end
+
+# Noodle runtime state
+.noodle/
