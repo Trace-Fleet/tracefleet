@@ -296,6 +296,8 @@ test("grafana and tempo configs parse and bind loopback", () => {
   assert.equal(dashboard.panels[1].targets[0].datasource.uid, "tempo");
   assert.equal(dashboard.panels[1].targets[0].query, "${traceId}");
   assert.equal(dashboard.templating.list[0].current.value, "c00182b3d004fe45633de82a97d9b21e");
+  assert.equal(dashboard.time.from, "2026-12-06T00:00:00.000Z");
+  assert.equal(dashboard.time.to, "2026-12-08T00:00:00.000Z");
   assert.match(dashboard.panels[0].options.content, /tracefleet-observability up/);
   assert.match(dashboard.panels[0].options.content, /127\.0\.0\.1:3200/);
   assert.doesNotMatch(dashboard.panels[0].options.content, /pending\/tempo\.yaml/);
@@ -472,7 +474,7 @@ test("up backgrounds grafana and tempo with the repo configs", { timeout: 15000 
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stdout, /already running/);
     assert.equal(readFileSync(join(state, "captured/tempo.count"), "utf8").trim(), "1");
-    const pid = readFileSync(join(state, "run/tempo.pid"), "utf8").trim();
+    const pid = readFileSync(join(state, "run/tempo.pid"), "utf8").trim().split(/\s+/)[0];
     assert.equal(spawnSync("kill", ["-0", pid]).status, 0);
     const down = spawnSync(script, ["down"], { encoding: "utf8", env });
     assert.equal(down.status, 0, down.stderr);
@@ -514,6 +516,45 @@ test("up --foreground stops when the processes exit", { timeout: 15000 }, async 
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
     spawnSync(script, ["down"], { encoding: "utf8", env });
+  }
+});
+
+test("up --foreground leaves an already running stack up", { timeout: 15000 }, () => {
+  const state = mkdtempSync(join(tmpdir(), "tracefleet-fg-again-"));
+  const { env } = stageFakes({ TRACEFLEET_STATE_DIR: state });
+  try {
+    const up = spawnSync(script, ["up"], { encoding: "utf8", env });
+    assert.equal(up.status, 0, up.stderr);
+    const pid = readFileSync(join(state, "run/tempo.pid"), "utf8").trim().split(/\s+/)[0];
+    const again = spawnSync(script, ["up", "--foreground"], { encoding: "utf8", env });
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, /already running/);
+    assert.equal(spawnSync("kill", ["-0", pid]).status, 0);
+    assert.equal(readFileSync(join(state, "captured/tempo.count"), "utf8").trim(), "1");
+  } finally {
+    spawnSync(script, ["down"], { encoding: "utf8", env });
+  }
+});
+
+test("down does not signal a reused pid", () => {
+  const state = mkdtempSync(join(tmpdir(), "tracefleet-reuse-"));
+  mkdirSync(join(state, "run"), { recursive: true });
+  const sleeper = spawn("sleep", ["120"]);
+  const pid = String(sleeper.pid);
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const start = stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[19];
+    assert.notEqual(start, "1");
+    writeFileSync(join(state, "run/grafana.pid"), `${pid} 1\n`);
+    writeFileSync(join(state, "run/tempo.pid"), `${pid} 1\n`);
+    const down = spawnSync(script, ["down"], {
+      encoding: "utf8",
+      env: { PATH: "/usr/bin:/bin", HOME: state, TRACEFLEET_STATE_DIR: state },
+    });
+    assert.equal(down.status, 0, down.stderr);
+    assert.equal(spawnSync("kill", ["-0", pid]).status, 0);
+  } finally {
+    if (sleeper.exitCode === null) sleeper.kill("SIGTERM");
   }
 });
 

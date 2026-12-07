@@ -7,7 +7,7 @@
   "version": 1,
   "editable": true,
   "tags": ["tracefleet", "replay"],
-  "time": { "from": "now-6h", "to": "now" },
+  "time": { "from": "2026-12-06T00:00:00.000Z", "to": "2026-12-08T00:00:00.000Z" },
   "templating": {
     "list": [
       {

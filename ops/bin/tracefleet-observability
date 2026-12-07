@@ -53,27 +53,41 @@ require_bin() {
   fi
 }
 
+proc_start() {
+  target=$1
+  if [ ! -r "/proc/$target/stat" ]; then
+    return 1
+  fi
+  stat=$(cat "/proc/$target/stat")
+  rest=${stat#*)}
+  set -- $rest
+  if [ "$#" -lt 20 ]; then
+    return 1
+  fi
+  printf '%s\n' "${20}"
+}
+
 pid_alive() {
   file=$1
   if [ ! -f "$file" ]; then
     return 1
   fi
-  pid=$(cat "$file" 2>/dev/null || true)
-  if [ -z "${pid:-}" ]; then
+  pid=$(awk '{print $1; exit}' "$file" 2>/dev/null || true)
+  stamp=$(awk '{print $2; exit}' "$file" 2>/dev/null || true)
+  if [ -z "${pid:-}" ] || [ -z "${stamp:-}" ]; then
     return 1
   fi
-  kill -0 "$pid" 2>/dev/null
+  if ! kill -0 "$pid" 2>/dev/null; then
+    return 1
+  fi
+  now=$(proc_start "$pid" 2>/dev/null || true)
+  [ -n "${now:-}" ] && [ "$now" = "$stamp" ]
 }
 
 stop_pid() {
   name=$1
   file=$2
-  if [ ! -f "$file" ]; then
-    printf '%s stopped\n' "$name"
-    return 0
-  fi
-  pid=$(cat "$file" 2>/dev/null || true)
-  if [ -n "${pid:-}" ] && kill -0 "$pid" 2>/dev/null; then
+  if pid_alive "$file"; then
     kill "$pid" 2>/dev/null || true
     i=0
     while [ "$i" -lt 20 ]; do
@@ -99,12 +113,32 @@ start_bg() {
   shift 4
   if pid_alive "$pidfile"; then
     printf '%s already running\n' "$name"
-    return 0
+    return 1
   fi
   rm -f "$pidfile"
   mkdir -p "$(dirname "$logfile")" "$(dirname "$pidfile")"
   nohup sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
-  echo $! >"$pidfile"
+  child=$!
+  stamp=$(proc_start "$child" 2>/dev/null || true)
+  if [ -z "${stamp:-}" ]; then
+    kill "$child" 2>/dev/null || true
+    printf 'tracefleet-observability: %s did not stay up\n' "$name" >&2
+    return 2
+  fi
+  printf '%s %s\n' "$child" "$stamp" >"$pidfile"
+  return 0
+}
+
+note_start() {
+  if start_bg "$@"; then
+    return 0
+  else
+    code=$?
+  fi
+  if [ "$code" -eq 1 ]; then
+    return 1
+  fi
+  exit "$code"
 }
 
 cmd_up() {
@@ -112,7 +146,7 @@ cmd_up() {
   require_bin grafana
   require_bin tempo
   if [ ! -d "$homepath" ]; then
-    printf 'tracefleet-observability: grafana homepath %s is missing\n' "$homepath" >&2
+    printf 'tracefleet-observability: grafana homepath %s is missing\n' >&2
     exit 1
   fi
   if [ ! -f "$grafana_ini" ] || [ ! -f "$tempo_yaml" ]; then
@@ -120,17 +154,29 @@ cmd_up() {
     exit 1
   fi
   prepare_env
-  if [ "$foreground" -eq 1 ]; then
-    trap 'stop_pid grafana "$pid_grafana"; stop_pid tempo "$pid_tempo"; exit 0' INT TERM
+  own_tempo=0
+  own_grafana=0
+  if note_start tempo "$pid_tempo" "$log_tempo" "$TRACEFLEET_STATE/tempo" \
+    tempo -config.file "$tempo_yaml" -config.expand-env=true; then
+    own_tempo=1
   fi
-  start_bg tempo "$pid_tempo" "$log_tempo" "$TRACEFLEET_STATE/tempo" \
-    tempo -config.file "$tempo_yaml" -config.expand-env=true
-  start_bg grafana "$pid_grafana" "$log_grafana" "$homepath" \
-    grafana server --homepath "$homepath" --config "$grafana_ini"
+  if note_start grafana "$pid_grafana" "$log_grafana" "$homepath" \
+    grafana server --homepath "$homepath" --config "$grafana_ini"; then
+    own_grafana=1
+  fi
   printf 'http://127.0.0.1:3001/d/tracefleet-replay/tracefleet-replay\n'
-  if [ "$foreground" -eq 1 ]; then
-    wait || true
+  if [ "$foreground" -eq 0 ]; then
+    return 0
+  fi
+  if [ "$own_tempo" -eq 0 ] && [ "$own_grafana" -eq 0 ]; then
+    return 0
+  fi
+  trap 'if [ "$own_grafana" -eq 1 ]; then stop_pid grafana "$pid_grafana"; fi; if [ "$own_tempo" -eq 1 ]; then stop_pid tempo "$pid_tempo"; fi; exit 0' INT TERM
+  wait || true
+  if [ "$own_grafana" -eq 1 ]; then
     stop_pid grafana "$pid_grafana"
+  fi
+  if [ "$own_tempo" -eq 1 ]; then
     stop_pid tempo "$pid_tempo"
   fi
 }
