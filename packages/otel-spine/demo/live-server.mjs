@@ -797,7 +797,7 @@ export async function startLive(options = {}) {
         run.exporter.postRows(rows);
         await run.exporter.flush();
         refreshIncidents(run);
-        publish(run, finals);
+        publish(run, run.spans);
       } else {
         publish(run, run.spans);
       }

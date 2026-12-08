@@ -695,11 +695,15 @@ function toolRecord(ms, name, sequence) {
   };
 }
 
-function hangWorker(dir, records) {
-  const worker = join(dir, "hang-worker.mjs");
+function workerScript(dir, records, hang) {
+  const worker = join(dir, hang ? "hang-worker.mjs" : "exit-worker.mjs");
   const lines = records.map((record) => `process.stdout.write(${JSON.stringify(`${JSON.stringify(record)}\n`)});`);
-  writeFileSync(worker, `${lines.join("\n")}\nsetInterval(() => {}, 1000);\n`);
+  writeFileSync(worker, `${lines.join("\n")}\n${hang ? "setInterval(() => {}, 1000);\n" : ""}`);
   return worker;
+}
+
+function hangWorker(dir, records) {
+  return workerScript(dir, records, true);
 }
 
 test("the 8 hour window spills closed spans and keeps open spans", { timeout: 10000 }, async () => {
@@ -943,6 +947,74 @@ test("an evicted parent is republished once and stays one row", { timeout: 10000
     await fetch(`${live.url}runs/${accepted.runId}/spans?limit=20`);
     const after = walkJsonl(stateDir).map((file) => readFileSync(file, "utf8").trim().split("\n").length);
     assert.deepEqual(after, before);
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("finish does not put an evicted span back on the page", { timeout: 10000 }, async () => {
+  const windowMs = 28_800_000;
+  const now = 20_000_000_000;
+  const oldMs = now - windowMs - 1;
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-finish-publish-"));
+  const worker = workerScript(stateDir, [
+    {
+      eventName: "grok_code.assistant_response",
+      sequence: 1,
+      timeUnixNano: nano(oldMs),
+      sessionId: "session",
+      promptId: "prompt",
+      toolUseId: null,
+      attributes: { model: "grok-4.7" },
+    },
+  ], false);
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureWorker: worker,
+      otlpEndpoint: null,
+      memWindowMs: windowMs,
+      now: () => now,
+    });
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "finish", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202);
+    let chats = 0;
+    let terminal = null;
+    while (!terminal) {
+      const msg = await parser.next();
+      if (msg.type === "span" && msg.runId === accepted.runId && msg.span.name.startsWith("chat ")) chats += 1;
+      if (msg.type === "run" && msg.runId === accepted.runId && msg.status !== "running") terminal = msg;
+    }
+    assert.equal(terminal.status, "done");
+    assert.equal(chats, 1);
+    const again = await fetch(`${live.url}events`);
+    const second = sseParser(again);
+    let snapshot = null;
+    while (!snapshot) {
+      const msg = await second.next();
+      if (msg.type === "snapshot") snapshot = msg;
+    }
+    await second.cancel();
+    const names = snapshot.runs[0].spans.map((span) => span.name);
+    assert.equal(names.some((name) => name.startsWith("chat ")), false);
   } finally {
     if (parser) await parser.cancel().catch(() => {});
     if (live) await live.shutdown();
