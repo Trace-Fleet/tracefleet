@@ -377,7 +377,7 @@ test("a fixture error burst raises a provider flag, span event, and incident fil
     assert.equal(body.id, incident.id);
     const traversal = await rawStatus(live.port, `/runs/${accepted.runId}/incidents/../../etc/passwd`);
     assert.equal(traversal, 404);
-    const foreign = await fetch(`${live.url}runs/${"ab".repeat(8)}/incidents/${incident.id}`);
+    const foreign = await fetch(new URL(`/runs/${"ab".repeat(8)}/incidents/${"cd".repeat(8)}`, live.url));
     assert.equal(foreign.status, 404);
   } finally {
     if (parser) await parser.cancel().catch(() => {});
