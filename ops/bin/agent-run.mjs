@@ -4,9 +4,11 @@ import {
   chmodSync,
   closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
   rmSync,
@@ -152,6 +154,36 @@ function canonical(path) {
   } catch {
     return resolve(path);
   }
+}
+
+function createIfAbsent(path) {
+  try {
+    closeSync(openSync(path, "wx"));
+  } catch (err) {
+    if (err.code !== "EEXIST") throw err;
+  }
+}
+
+function readPrompt(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT") die(`prompt file not found: ${path}`);
+    throw err;
+  }
+}
+
+function readFromFd(fd) {
+  const size = fstatSync(fd).size;
+  if (size === 0) return "";
+  const buf = Buffer.alloc(size);
+  let offset = 0;
+  while (offset < size) {
+    const n = readSync(fd, buf, offset, size - offset, offset);
+    if (n === 0) break;
+    offset += n;
+  }
+  return buf.subarray(0, offset).toString("utf8");
 }
 
 function readPid(file) {
@@ -559,8 +591,7 @@ function launch(meta, env) {
 function run(rest) {
   const spec = parseRun(rest);
   if (spec.cli === "gemini" && !geminiAllowed()) die("gemini is not in rotation");
-  if (!existsSync(spec.promptFile)) die(`prompt file not found: ${spec.promptFile}`);
-  const prompt = readFileSync(spec.promptFile, "utf8");
+  const prompt = readPrompt(spec.promptFile);
   const repo = findRepo();
   const root = runRoot();
   const branch = `${spec.cli}/${spec.slug}`;
@@ -697,8 +728,7 @@ function collect(rest) {
     join(latest.dir, "commits.txt"),
     gitOut(worktree, ["log", "--format=%H %s", `${versions.base}..HEAD`]),
   );
-  const guardLog = join(latest.dir, "guard.log");
-  if (!existsSync(guardLog)) writeFileSync(guardLog, "");
+  createIfAbsent(join(latest.dir, "guard.log"));
   const body = [
     "## Summary",
     "",
@@ -782,8 +812,7 @@ async function supervise(rest) {
     die("refusing run.json", 1);
   }
   assertArgvSafe(meta.argv);
-  const logPath = join(evidence, "run.log");
-  const logFd = openSync(logPath, "a");
+  const logFd = openSync(join(evidence, "run.log"), "a+");
   let child = null;
   const stopChild = (name) => {
     if (!child?.pid) return;
@@ -804,14 +833,15 @@ async function supervise(rest) {
     child.on("error", () => resolveExit(127));
     child.on("exit", (exitCode) => resolveExit(exitCode === null ? 1 : exitCode));
   });
+  const logText = readFromFd(logFd);
   closeSync(logFd);
   const lastPath = join(evidence, "last-message.md");
   if (meta.cli === "claude") {
-    writeFileSync(lastPath, withNewline(extractClaudeResult(readFileSync(logPath, "utf8"))));
+    writeFileSync(lastPath, withNewline(extractClaudeResult(logText)));
   } else if (meta.cli === "gemini") {
-    writeFileSync(lastPath, readFileSync(logPath));
-  } else if (!existsSync(lastPath)) {
-    writeFileSync(lastPath, "");
+    writeFileSync(lastPath, logText);
+  } else {
+    createIfAbsent(lastPath);
   }
   writeFileSync(join(evidence, "exit-code"), `${code}\n`);
 }
