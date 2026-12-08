@@ -594,12 +594,17 @@ export async function startLive(options = {}) {
 
   function persist(run) {
     if (!run.exporter || !run.spans) return;
+    const now = readClock();
     const folded = [];
     for (const span of [...run.spans]) folded.push(...foldIntoParents(run, span));
     for (const parent of folded) {
-      if (!run.spans.includes(parent)) run.spans.push(parent);
+      if (chooseResident([parent], now, windowMs).evict.length === 0) {
+        if (!run.spans.includes(parent)) run.spans.push(parent);
+      } else {
+        spillSpan(run, parent);
+      }
     }
-    const choice = chooseResident(run.spans, readClock(), windowMs);
+    const choice = chooseResident(run.spans, now, windowMs);
     for (const span of run.spans) {
       if (!spanIsOpen(span)) spillSpan(run, span);
     }
@@ -611,7 +616,6 @@ export async function startLive(options = {}) {
     let added = 0;
     for (const span of choice.evict) {
       remember(run, span);
-      run.exporter.forget(span.spanId);
       if (run.spilledIds.has(span.spanId)) continue;
       run.spilledIds.add(span.spanId);
       added += 1;
@@ -707,7 +711,11 @@ export async function startLive(options = {}) {
     }
     if (applied.span.status?.code === "error") degrade.finish(applied.span, run.id, now);
     syncDegrade(run, now);
-    publish(run, [run.root, run.delegation, run.worker, ...applied.opened, applied.span]);
+    const folded = [
+      ...foldIntoParents(run, applied.span),
+      ...applied.opened.flatMap((span) => foldIntoParents(run, span)),
+    ];
+    publish(run, [run.root, run.delegation, run.worker, ...applied.opened, applied.span, ...folded]);
     persist(run);
     const line = transcript(record);
     if (line) emitOutput(run, line);
@@ -782,7 +790,6 @@ export async function startLive(options = {}) {
       syncDegrade(run, Date.now());
       if (run.exporter && !run.exported) {
         run.exported = true;
-        const visible = [...run.spans];
         const finals = trackedSpans(run);
         for (const span of finals) settleSpanStatus(span, status, message);
         for (const span of finals) spillSpan(run, span);
@@ -790,7 +797,7 @@ export async function startLive(options = {}) {
         run.exporter.postRows(rows);
         await run.exporter.flush();
         refreshIncidents(run);
-        publish(run, visible);
+        publish(run, finals);
       } else {
         publish(run, run.spans);
       }

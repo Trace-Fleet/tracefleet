@@ -877,6 +877,79 @@ test("a later record stays on the span that already left memory", { timeout: 100
   }
 });
 
+test("an evicted parent is republished once and stays one row", { timeout: 10000 }, async () => {
+  const windowMs = 28_800_000;
+  const now = 20_000_000_000;
+  const oldMs = now - windowMs - 1000;
+  const laterMs = oldMs + 500;
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-parent-"));
+  const worker = hangWorker(stateDir, [
+    {
+      eventName: "grok_code.assistant_response",
+      sequence: 1,
+      timeUnixNano: nano(oldMs),
+      sessionId: "session",
+      promptId: "prompt",
+      toolUseId: null,
+      attributes: { model: "grok-4.7" },
+    },
+    {
+      eventName: "grok_code.tool_result",
+      sequence: 2,
+      timeUnixNano: nano(laterMs),
+      sessionId: "session",
+      promptId: "prompt",
+      toolUseId: "tool-1",
+      attributes: { tool_name: "run_terminal_command", success: true, model: "grok-4.7" },
+    },
+  ]);
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureWorker: worker,
+      otlpEndpoint: null,
+      memWindowMs: windowMs,
+      now: () => now,
+    });
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "parent", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202);
+    let chat = null;
+    const started = Date.now();
+    while (!chat && Date.now() - started < 3000) {
+      const msg = await parser.next();
+      if (msg.type === "span" && msg.runId === accepted.runId && msg.span.name.startsWith("chat ") && msg.span.durationMs === 500) {
+        chat = msg.span;
+      }
+    }
+    assert.equal(chat.durationMs, 500);
+    const before = walkJsonl(stateDir).map((file) => readFileSync(file, "utf8").trim().split("\n").length);
+    await fetch(`${live.url}runs/${accepted.runId}/spans?limit=20`);
+    await fetch(`${live.url}runs/${accepted.runId}/spans?limit=20`);
+    const after = walkJsonl(stateDir).map((file) => readFileSync(file, "utf8").trim().split("\n").length);
+    assert.deepEqual(after, before);
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
 test("a killed run keeps spans that already ended", { timeout: 10000 }, async () => {
   const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-kill-"));
   const worker = hangWorker(stateDir, [toolRecord(Date.now(), "run_terminal_command", 1)]);
