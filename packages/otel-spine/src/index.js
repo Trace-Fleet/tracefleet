@@ -1,4 +1,13 @@
 export { decodeExportLogs } from "./decode-logs.js";
+export {
+  createDegradeWatch,
+  degradationLink,
+  degradeConfig,
+  degradeScenario,
+  providerOf,
+  signalFromRecord,
+  signalOf,
+} from "./degrade.js";
 export { publicAttributes } from "./identity.js";
 export { considerTime, createIds, formatChain, formatTree, openSpan } from "./spans.js";
 export { attachGrok, createGrokSession } from "./attach.js";

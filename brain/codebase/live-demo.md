@@ -6,6 +6,9 @@
 - Backend `fixture` replays `packages/otel-spine/test/fixtures/grok-1.0.100` with that capture's gaps. It does not call a model. Default is `grok` when that executable is on `PATH`, otherwise `fixture`.
 - `TRACEFLEET_OTLP_ENDPOINT` must pass `assertLoopback`. Finished spans go to state-dir JSONL (mode `0600`) and, when the endpoint is set, to that URL. The page links `http://127.0.0.1:3001/d/tracefleet-replay?var-traceId=<id>`.
 - SIGINT and SIGTERM cancel the worker process, mark open spans error, and flush JSONL. One run at a time. Runtime files stay outside the repo.
+- `src/degrade.js` classifies chat timeouts, upstream error bursts (429/5xx, connection reset, chat error status), and stalls. One failure, a tool error, or a non-429 4xx is local. Repeated or cross-run upstream failures are provider degradation. Providers: anthropic/claude, openai/codex, xai/grok, google/gemini, otherwise the attribute text. Live backends are grok and fixture only.
+- Thresholds: `TRACEFLEET_DEGRADE_WINDOW_MS` 60000, `TRACEFLEET_DEGRADE_ERROR_BURST` 3, `TRACEFLEET_DEGRADE_TIMEOUT_MIN` 2, `TRACEFLEET_DEGRADE_STALL_MS` 15000. `TRACEFLEET_DEGRADE=timeout|error_burst|stall|local` injects a fixture scenario.
+- A finding adds span event `tracefleet.provider.degraded` and a loopback Grafana link (`var-traceId`, `from`, `to`, pad `TRACEFLEET_DEGRADE_LINK_PAD_MS` 5000). The dashboard has no span-id variable. `incidents/<id>.json` mode 0600 in the run state dir is the portable copy. The page downloads it only by run id and incident id.
 
 ## Links
 - [[index]]

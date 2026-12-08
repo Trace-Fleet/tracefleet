@@ -1,12 +1,20 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { accessSync, constants, mkdirSync, readFileSync } from "node:fs";
+import { accessSync, closeSync, constants, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { decodeExportLogs } from "../src/decode-logs.js";
-import { configuredOtlpEndpoint, createExporter } from "../src/export.js";
+import {
+  createDegradeWatch,
+  degradationLink,
+  degradeConfig,
+  degradeScenario,
+  providerOf,
+  signalFromRecord,
+} from "../src/degrade.js";
+import { configuredOtlpEndpoint, createExporter, serializeSpan } from "../src/export.js";
 import { publicAttributes } from "../src/identity.js";
 import { considerTime, createGrokSession, openSpan, openWorkerSpan, traceEnv } from "../src/index.js";
 import { enclose } from "../src/spans.js";
@@ -290,6 +298,9 @@ export async function startLive(options = {}) {
   const livePort = whole(options.port ?? env.TRACEFLEET_LIVE_PORT, "port", 65535) ?? DEFAULT_LIVE_PORT;
   const logRequest = whole(options.logPort ?? env.TRACEFLEET_LOG_PORT, "log port", 65535) ?? DEFAULT_LOG_PORT;
   const grokAvailable = grokOnPath(env);
+  const degrade = createDegradeWatch(degradeConfig(env));
+  const scenario = degradeScenario(env.TRACEFLEET_DEGRADE);
+  const incidents = new Map();
   const runs = [];
   const clients = new Set();
   const children = new Set();
@@ -342,6 +353,163 @@ export async function startLive(options = {}) {
     emit({ type: "output", runId: run.id, text: slice });
   }
 
+  function incidentLines(run, spanIds) {
+    let text = "";
+    try {
+      text = readFileSync(join(run.dir, "spans.jsonl"), "utf8");
+    } catch {
+      return [];
+    }
+    if (!text.trim()) return [];
+    const lines = [];
+    for (const line of text.trim().split("\n")) {
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (row.traceId !== run.traceId) continue;
+      const degraded = (row.events || []).some((event) => event.name === "tracefleet.provider.degraded");
+      if (spanIds.has(row.spanId) || degraded) lines.push(line);
+    }
+    return lines;
+  }
+
+  function writeIncident(run, finding, link) {
+    if (!run.dir) return null;
+    const key = `${finding.provider}|${finding.kind}|${finding.classification}`;
+    if (!run.incidentIds) run.incidentIds = new Map();
+    if (!run.incidentIds.has(key)) run.incidentIds.set(key, randomBytes(8).toString("hex"));
+    const id = run.incidentIds.get(key);
+    const dir = join(run.dir, "incidents");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${id}.json`);
+    const spanIds = new Set(finding.spanIds);
+    const spans = run.spans.filter((span) => spanIds.has(span.spanId) || (span.events || []).some((event) => event.name === "tracefleet.provider.degraded"));
+    const body = {
+      id,
+      traceId: run.traceId,
+      spanIds: [...spanIds],
+      provider: finding.provider,
+      kind: finding.kind,
+      classification: finding.classification,
+      windowStart: finding.windowStart,
+      windowEnd: finding.windowEnd,
+      count: finding.count,
+      windowMs: finding.windowMs,
+      link,
+      spans: spans.map((span) => serializeSpan(span)),
+      lines: incidentLines(run, spanIds),
+    };
+    const fd = openSync(file, "w", 0o600);
+    try {
+      writeFileSync(fd, `${JSON.stringify(body)}\n`);
+    } finally {
+      closeSync(fd);
+    }
+    incidents.set(`${run.id}/${id}`, { runId: run.id, id, file });
+    return `/runs/${run.id}/incidents/${id}`;
+  }
+
+  function refreshIncidents(run) {
+    if (!run.incidentIds) return;
+    for (const id of run.incidentIds.values()) {
+      const saved = incidents.get(`${run.id}/${id}`);
+      if (!saved) continue;
+      let body;
+      try {
+        body = JSON.parse(readFileSync(saved.file, "utf8"));
+      } catch {
+        continue;
+      }
+      body.lines = incidentLines(run, new Set(body.spanIds || []));
+      const fd = openSync(saved.file, "w", 0o600);
+      try {
+        writeFileSync(fd, `${JSON.stringify(body)}\n`);
+      } finally {
+        closeSync(fd);
+      }
+    }
+  }
+
+  function stamp(span, finding, link, now) {
+    const attributes = publicAttributes({
+      "tracefleet.degradation.provider": finding.provider,
+      "tracefleet.degradation.kind": finding.kind,
+      "tracefleet.degradation.classification": finding.classification,
+      "tracefleet.degradation.count": finding.count,
+      "tracefleet.degradation.window_ms": finding.windowMs,
+      "tracefleet.degradation.link": link,
+    });
+    const existing = (span.events || []).find((event) => event.name === "tracefleet.provider.degraded"
+      && event.attributes?.["tracefleet.degradation.kind"] === finding.kind
+      && event.attributes?.["tracefleet.degradation.classification"] === finding.classification
+      && event.attributes?.["tracefleet.degradation.provider"] === finding.provider);
+    if (existing) {
+      existing.attributes = attributes;
+      return;
+    }
+    span.events.push({
+      name: "tracefleet.provider.degraded",
+      timeUnixNano: (BigInt(now) * 1000000n).toString(),
+      attributes,
+    });
+  }
+
+  function syncDegrade(run, now) {
+    const found = degrade.findings(now).filter((item) => item.runIds.includes(run.id));
+    if (!found.length) return;
+    const items = [];
+    for (const finding of found) {
+      const link = degradationLink({
+        traceId: run.traceId,
+        windowStart: finding.windowStart,
+        windowEnd: finding.windowEnd,
+        padMs: degrade.config.padMs,
+      });
+      const targets = run.spans.filter((span) => finding.spanIds.includes(span.spanId));
+      if (run.root) targets.push(run.root);
+      for (const span of targets) stamp(span, finding, link, now);
+      const download = writeIncident(run, finding, link);
+      items.push({
+        runId: run.id,
+        provider: finding.provider,
+        kind: finding.kind,
+        classification: finding.classification,
+        count: finding.count,
+        windowMs: finding.windowMs,
+        windowStart: finding.windowStart,
+        windowEnd: finding.windowEnd,
+        reason: finding.reason,
+        link,
+        download,
+      });
+    }
+    emit({ type: "degradation", items });
+  }
+
+  function maybeInject(run, span, now) {
+    if (!scenario || run.degradeInjected || span.kind !== "llm") return;
+    run.degradeInjected = true;
+    if (scenario === "stall") {
+      degrade.armStall(span, run.id, now, degrade.config.stallMs);
+      return;
+    }
+    const count = scenario === "timeout" ? degrade.config.timeoutMin : scenario === "local" ? 1 : degrade.config.errorBurst;
+    const signal = scenario === "timeout" ? "timeout" : scenario === "local" ? "local" : "upstream";
+    for (let i = 0; i < count; i += 1) {
+      degrade.noteSignal({
+        provider: providerOf(span.attributes),
+        signal,
+        runId: run.id,
+        spanId: span.spanId,
+        traceId: span.traceId,
+        now,
+      });
+    }
+  }
+
   function transcript(record) {
     if (record.eventName === "grok_code.model_switched") {
       const model = record.attributes?.to_model;
@@ -388,6 +556,25 @@ export async function startLive(options = {}) {
     considerTime(run.delegation, run.worker.endTimeUnixNano);
     markClosed(applied.span);
     for (const fresh of applied.opened) markClosed(fresh);
+    const now = Date.now();
+    degrade.progress(applied.span, run.id, now);
+    for (const fresh of applied.opened) {
+      degrade.progress(fresh, run.id, now);
+      maybeInject(run, fresh, now);
+    }
+    const recordSignal = signalFromRecord(record);
+    if (recordSignal) {
+      degrade.noteSignal({
+        provider: providerOf(applied.span.attributes),
+        signal: recordSignal,
+        runId: run.id,
+        spanId: applied.span.spanId,
+        traceId: applied.span.traceId,
+        now,
+      });
+    }
+    if (applied.span.status?.code === "error") degrade.finish(applied.span, run.id, now);
+    syncDegrade(run, now);
     publish(run, [run.root, run.delegation, run.worker, ...applied.opened, applied.span]);
     const line = transcript(record);
     if (line) emitOutput(run, line);
@@ -459,6 +646,7 @@ export async function startLive(options = {}) {
     run.status = status;
     try {
       finalizeTree(run);
+      syncDegrade(run, Date.now());
       if (run.exporter && !run.exported) {
         run.exported = true;
         const code = status === "done" ? "ok" : "error";
@@ -467,6 +655,7 @@ export async function startLive(options = {}) {
           run.exporter.exportSpan(span);
         }
         await run.exporter.flush();
+        refreshIncidents(run);
       }
     } catch {
       run.status = status === "done" ? "error" : status;
@@ -757,6 +946,26 @@ export async function startLive(options = {}) {
         sendJson(res, 202, { runId: run.id, traceId: run.traceId, backend: run.backend });
         return;
       }
+      if (req.url.includes("..") || req.url.includes("\\")) {
+        sendJson(res, 404, { error: "not found" });
+        return;
+      }
+      const incidentMatch = /^\/runs\/([0-9a-f]{16})\/incidents\/([0-9a-f]{16})$/.exec(url.pathname);
+      if (req.method === "GET" && incidentMatch) {
+        const saved = incidents.get(`${incidentMatch[1]}/${incidentMatch[2]}`);
+        if (!saved || saved.runId !== incidentMatch[1] || saved.id !== incidentMatch[2]) {
+          sendJson(res, 404, { error: "not found" });
+          return;
+        }
+        const payload = readFileSync(saved.file);
+        res.writeHead(200, {
+          "content-type": "application/json; charset=utf-8",
+          "content-length": payload.length,
+          "content-disposition": `attachment; filename="${saved.id}.json"`,
+        });
+        res.end(payload);
+        return;
+      }
       sendJson(res, 404, { error: "not found" });
     } catch (error) {
       const status = error.status === 400 || error.status === 409 || error.status === 503 ? error.status : 500;
@@ -778,10 +987,19 @@ export async function startLive(options = {}) {
     throw error;
   }
 
+  const degradeTimer = setInterval(() => {
+    const now = Date.now();
+    for (const run of runs) {
+      if (run.status === "running") syncDegrade(run, now);
+    }
+  }, 1000);
+  degradeTimer.unref();
+
   let shutting = null;
   async function shutdown() {
     if (shutting) return shutting;
     shutting = (async () => {
+      clearInterval(degradeTimer);
       shuttingDown = true;
       for (const run of runs) {
         if (run.status === "running") cancel(run);

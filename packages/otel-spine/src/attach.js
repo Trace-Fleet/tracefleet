@@ -1,3 +1,4 @@
+import { knownProviderFromModel } from "./degrade.js";
 import { publicAttributes } from "./identity.js";
 import { considerTime, enclose, openSpan } from "./spans.js";
 
@@ -43,6 +44,7 @@ export function createGrokSession(agent, ids) {
     const model = typeof record.attributes?.model === "string" && record.attributes.model
       ? record.attributes.model
       : "unknown";
+    const provider = knownProviderFromModel(model);
     span = openSpan({
       parent: agent,
       kind: "llm",
@@ -52,6 +54,7 @@ export function createGrokSession(agent, ids) {
       attributes: {
         ...(promptId ? { "tracefleet.prompt.id": promptId } : {}),
         ...(record.sessionId ? { "tracefleet.session.id": record.sessionId } : {}),
+        ...(provider ? { "gen_ai.provider.name": provider } : {}),
       },
     });
     llms.set(promptId, span);

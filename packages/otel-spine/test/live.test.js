@@ -296,6 +296,96 @@ test("a bad fixture line fails the run and leaves the server up", { timeout: 100
   }
 });
 
+function rawStatus(port, path) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method: "GET" }, (res) => {
+      res.resume();
+      res.on("end", () => resolve(res.statusCode));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+test("a fixture error burst raises a provider flag, span event, and incident file", { timeout: 15000 }, async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-degrade-"));
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureGapMs: 0,
+      otlpEndpoint: null,
+      env: { ...process.env, TRACEFLEET_DEGRADE: "error_burst" },
+    });
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "degrade", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202);
+    let flag = null;
+    let terminal = null;
+    while (!terminal) {
+      const msg = await parser.next();
+      if (msg.type === "degradation") {
+        flag = (msg.items || []).find((item) => item.classification === "provider" && item.kind === "error_burst");
+      }
+      if (msg.type === "run" && msg.runId === accepted.runId && msg.status !== "running") terminal = msg;
+    }
+    assert.ok(flag);
+    assert.equal(flag.provider, "xai");
+    assert.equal(flag.count >= 3, true);
+    const link = new URL(flag.link);
+    assert.equal(link.origin, "http://127.0.0.1:3001");
+    assert.equal(link.searchParams.get("var-traceId"), accepted.traceId);
+    const from = Number(link.searchParams.get("from"));
+    const to = Number(link.searchParams.get("to"));
+    assert.equal(to - from, flag.windowEnd - flag.windowStart + 10_000);
+    assert.equal(flag.download, `/runs/${accepted.runId}/incidents/${flag.download.split("/").at(-1)}`);
+    const files = walkJsonl(stateDir);
+    const opened = files.map((file) => readOpened(file));
+    const jsonl = opened.map((item) => item.text).join("\n");
+    assert.equal(jsonl.includes("tracefleet.provider.degraded"), true);
+    assert.equal(jsonl.includes("tracefleet.degradation.link"), true);
+    assert.equal(jsonl.includes("tracefleet.degradation.provider"), true);
+    const incidentPath = join(stateDir, "live", accepted.runId, "incidents", `${flag.download.split("/").at(-1)}.json`);
+    const incidentFile = readOpened(incidentPath);
+    assert.equal(incidentFile.mode & 0o077, 0);
+    const incident = JSON.parse(incidentFile.text);
+    assert.equal(incident.traceId, accepted.traceId);
+    assert.equal(incident.provider, "xai");
+    assert.equal(incident.kind, "error_burst");
+    assert.equal(incident.classification, "provider");
+    assert.equal(incident.link, flag.link);
+    assert.ok(incident.spanIds.length >= 1);
+    assert.ok(incident.lines.some((line) => line.includes("tracefleet.provider.degraded")));
+    assertClean("incident", incidentFile.text + jsonl + JSON.stringify(flag));
+    const downloaded = await fetch(new URL(flag.download, live.url));
+    assert.equal(downloaded.status, 200);
+    const body = await downloaded.json();
+    assert.equal(body.id, incident.id);
+    const traversal = await rawStatus(live.port, `/runs/${accepted.runId}/incidents/../../etc/passwd`);
+    assert.equal(traversal, 404);
+    const foreign = await fetch(`${live.url}runs/${"ab".repeat(8)}/incidents/${incident.id}`);
+    assert.equal(foreign.status, 404);
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
 test("a state directory inside the repo is rejected", async () => {
   await assert.rejects(
     () => startLive({

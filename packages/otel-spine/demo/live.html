@@ -29,6 +29,12 @@
     h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.02em; }
     #backend { color: var(--accent); font-weight: 650; }
     #note { color: var(--muted); margin: 0 0 16px; }
+    #degrade { display: grid; gap: 8px; margin: 0 0 12px; }
+    #degrade:empty { display: none; }
+    .flag { margin: 0; padding: 10px 12px; border-radius: 10px; }
+    .flag.provider { background: #3a2a14; color: var(--run); }
+    .flag.local { background: #2a2420; color: var(--text); }
+    .flag a { margin-left: 8px; }
     form, article, aside { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
     form { padding: 14px; display: grid; gap: 10px; }
     textarea {
@@ -98,6 +104,7 @@
   </header>
   <main>
     <p id="note"></p>
+    <div id="degrade"></div>
     <form id="form">
       <label for="prompt-input">Prompt</label>
       <textarea id="prompt-input" name="prompt">Use the terminal tool to run `echo tracefleet-demo`, then reply with exactly: done</textarea>
@@ -257,8 +264,10 @@
         backend.textContent = msg.backend;
         choice.value = msg.backend;
         note.textContent = msg.grokOnPath
-          ? "grok is on PATH. fixture replays the committed capture and does not call a model."
-          : "grok is not on PATH. fixture replays the committed capture and does not call a model.";
+          ? "grok is on PATH. fixture replays the committed capture and does not call a model. Live model calls are grok only."
+          : "grok is not on PATH. fixture replays the committed capture and does not call a model. Live model calls are grok only.";
+        flags.clear();
+        renderFlags();
         render();
         return;
       }
@@ -287,6 +296,49 @@
         if (!run) return;
         run.output += msg.text;
         render();
+        return;
+      }
+      if (msg.type === "degradation") {
+        for (const item of msg.items || []) {
+          flags.set(`${item.runId}|${item.provider}|${item.kind}|${item.classification}`, item);
+        }
+        renderFlags();
+      }
+    }
+
+    const degradeBox = document.querySelector("#degrade");
+    const flags = new Map();
+
+    function safeLoopback(value) {
+      return typeof value === "string" && value.startsWith("http://127.0.0.1:3001/");
+    }
+
+    function safeDownload(value) {
+      return typeof value === "string" && /^\/runs\/[0-9a-f]{16}\/incidents\/[0-9a-f]{16}$/.test(value);
+    }
+
+    function renderFlags() {
+      clear(degradeBox);
+      for (const item of flags.values()) {
+        const row = document.createElement("p");
+        row.className = item.classification === "provider" ? "flag provider" : "flag local";
+        const label = document.createElement("strong");
+        label.textContent = item.classification === "provider" ? "Provider degradation" : "Likely local bug";
+        row.appendChild(label);
+        row.appendChild(document.createTextNode(` ${item.reason}`));
+        if (safeLoopback(item.link)) {
+          const link = document.createElement("a");
+          link.href = item.link;
+          link.textContent = "Grafana window";
+          row.appendChild(link);
+        }
+        if (safeDownload(item.download)) {
+          const file = document.createElement("a");
+          file.href = item.download;
+          file.textContent = "Download incident";
+          row.appendChild(file);
+        }
+        degradeBox.appendChild(row);
       }
     }
 
