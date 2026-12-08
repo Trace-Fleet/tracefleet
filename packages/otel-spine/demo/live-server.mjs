@@ -14,8 +14,9 @@ import {
   providerOf,
   signalFromRecord,
 } from "../src/degrade.js";
-import { configuredOtlpEndpoint, createExporter, serializeSpan } from "../src/export.js";
+import { configuredOtlpEndpoint, createExporter, latestSpanRows, serializeSpan } from "../src/export.js";
 import { publicAttributes } from "../src/identity.js";
+import { chooseResident, liveLimits, pageSpans, spanIsOpen } from "../src/live-bounds.js";
 import { considerTime, createGrokSession, openSpan, openWorkerSpan, traceEnv } from "../src/index.js";
 import { enclose } from "../src/spans.js";
 import { assertLoopback, assertOutsideRepo, tracefleetStateDir } from "./paths.mjs";
@@ -125,8 +126,11 @@ function durationMs(span) {
   return Number((end - start) / 1000000n);
 }
 
-function spanView(span, spans) {
+function spanView(span, run, spans = run.spans) {
   const parent = spans.find((item) => item.spanId === span.parentSpanId);
+  const parentName = parent
+    ? parent.name
+    : (span.parentSpanId ? run.labels.get(span.parentSpanId) ?? null : null);
   const source = publicAttributes(span.attributes);
   const attributes = {};
   for (const key of VISIBLE_KEYS) {
@@ -136,7 +140,7 @@ function spanView(span, spans) {
     traceId: span.traceId,
     spanId: span.spanId,
     parentSpanId: span.parentSpanId,
-    parentName: parent ? parent.name : null,
+    parentName,
     name: span.name,
     status: span.status?.code || "running",
     statusMessage: span.status?.message || null,
@@ -212,28 +216,6 @@ export function settleSpanStatus(span, status, message) {
   span.status = code === "error" ? { code, ...(message ? { message } : {}) } : { code: "ok" };
 }
 
-function postOrder(spans) {
-  const ids = new Set(spans.map((span) => span.spanId));
-  const children = new Map();
-  for (const span of spans) {
-    const key = span.parentSpanId && ids.has(span.parentSpanId) ? span.parentSpanId : "";
-    const list = children.get(key) ?? [];
-    list.push(span);
-    children.set(key, list);
-  }
-  const out = [];
-  const seen = new Set();
-  function walk(span) {
-    if (seen.has(span)) return;
-    seen.add(span);
-    for (const child of children.get(span.spanId) ?? []) walk(child);
-    out.push(span);
-  }
-  for (const span of children.get("") ?? []) walk(span);
-  for (const span of spans) walk(span);
-  return out;
-}
-
 function bind(server, port) {
   return new Promise((resolve, reject) => {
     const onError = (error) => {
@@ -307,6 +289,10 @@ export async function startLive(options = {}) {
   const grokAvailable = grokOnPath(env);
   const degrade = createDegradeWatch(degradeConfig(env));
   const scenario = degradeScenario(env.TRACEFLEET_DEGRADE);
+  const windowMs = Number.isSafeInteger(options.memWindowMs) && options.memWindowMs >= 0
+    ? options.memWindowMs
+    : liveLimits(env).windowMs;
+  const clock = typeof options.now === "function" ? options.now : () => Date.now();
   const incidents = new Map();
   const runs = [];
   const clients = new Set();
@@ -343,11 +329,12 @@ export async function startLive(options = {}) {
   }
 
   function publish(run, spans) {
+    const source = spans || run.spans;
     const seen = new Set();
-    for (const span of spans) {
+    for (const span of source) {
       if (!span || seen.has(span)) continue;
       seen.add(span);
-      emit({ type: "span", runId: run.id, span: spanView(span, run.spans) });
+      emit({ type: "span", runId: run.id, span: spanView(span, run, source) });
     }
   }
 
@@ -539,6 +526,102 @@ export async function startLive(options = {}) {
     if (span.kind === "agent" && names.has("grok_code.session_end")) span.status = { code: "ok" };
   }
 
+  function readClock() {
+    const value = clock();
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    return Date.now();
+  }
+
+  function remember(run, span) {
+    if (span?.spanId && span.name) run.labels.set(span.spanId, span.name);
+  }
+
+  function spillSpan(run, span) {
+    if (!run.exporter || !span) return;
+    if (run.resource) span.resource = run.resource;
+    remember(run, span);
+    run.exporter.spill(span);
+  }
+
+  function foldIntoParents(run, span) {
+    const byId = new Map(run.spans.map((item) => [item.spanId, item]));
+    let parentId = span.parentSpanId;
+    const seen = new Set();
+    while (parentId && byId.has(parentId) && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parent = byId.get(parentId);
+      considerTime(parent, span.startTimeUnixNano);
+      considerTime(parent, span.endTimeUnixNano);
+      parentId = parent.parentSpanId;
+    }
+  }
+
+  function spillOpen(run) {
+    if (!run.exporter) return;
+    for (const span of run.spans) {
+      if (spanIsOpen(span)) spillSpan(run, span);
+    }
+  }
+
+  function persist(run) {
+    if (!run.exporter || !run.spans) return;
+    const choice = chooseResident(run.spans, readClock(), windowMs);
+    for (const span of choice.evict) foldIntoParents(run, span);
+    if (choice.evict.length > 0 && run.session?.detach) {
+      run.session.detach(choice.evict.map((span) => span.spanId));
+    }
+    for (const span of run.spans) {
+      if (!spanIsOpen(span)) spillSpan(run, span);
+    }
+    if (choice.evict.length === 0) return;
+    for (const span of choice.keep) {
+      if (spanIsOpen(span)) spillSpan(run, span);
+    }
+    for (const span of choice.evict) {
+      remember(run, span);
+      run.exporter.forget(span.spanId);
+    }
+    run.spans = choice.keep;
+    run.spilled += choice.evict.length;
+    run.boundaryMs = choice.cutoff;
+    emit({
+      type: "bounds",
+      runId: run.id,
+      boundaryMs: choice.cutoff,
+      spilled: run.spilled,
+    });
+  }
+
+  function storedRows(run) {
+    let text = "";
+    if (run.dir) {
+      try {
+        text = readFileSync(join(run.dir, "spans.jsonl"), "utf8");
+      } catch {
+        text = "";
+      }
+    }
+    const rows = latestSpanRows(text);
+    const byId = new Map(rows.map((row) => [row.spanId, row]));
+    const order = rows.map((row) => row.spanId);
+    for (const span of run.spans) {
+      const row = serializeSpan(span);
+      if (!byId.has(row.spanId)) order.push(row.spanId);
+      byId.set(row.spanId, row);
+    }
+    return order.map((id) => byId.get(id));
+  }
+
+  function queryWhole(value, max) {
+    if (value == null || value === "") return null;
+    try {
+      const parsed = whole(value, "query", max);
+      return parsed == null ? null : parsed;
+    } catch {
+      throw httpError(400, "bad request");
+    }
+  }
+
   function note(run, record) {
     run.sawRecord = true;
     if (record.sessionId) {
@@ -551,7 +634,13 @@ export async function startLive(options = {}) {
     }
     if (record.resource && !run.resource) run.resource = publicAttributes(record.resource);
     const applied = run.session.apply(record);
-    for (const fresh of applied.opened) run.spans.push(fresh);
+    for (const fresh of applied.opened) {
+      if (!run.spans.includes(fresh)) run.spans.push(fresh);
+    }
+    if (applied.span && !run.spans.includes(applied.span)) run.spans.push(applied.span);
+    for (const span of [run.root, run.delegation, run.worker, applied.span, ...applied.opened]) {
+      remember(run, span);
+    }
     const llms = run.spans.filter((span) => span.kind === "llm");
     for (const llm of llms) {
       enclose(llm, run.spans.filter((span) => span.parentSpanId === llm.spanId));
@@ -583,6 +672,7 @@ export async function startLive(options = {}) {
     if (applied.span.status?.code === "error") degrade.finish(applied.span, run.id, now);
     syncDegrade(run, now);
     publish(run, [run.root, run.delegation, run.worker, ...applied.opened, applied.span]);
+    persist(run);
     const line = transcript(record);
     if (line) emitOutput(run, line);
   }
@@ -656,18 +746,23 @@ export async function startLive(options = {}) {
       syncDegrade(run, Date.now());
       if (run.exporter && !run.exported) {
         run.exported = true;
-        for (const span of postOrder(run.spans)) {
-          settleSpanStatus(span, status, message);
-          run.exporter.exportSpan(span);
-        }
+        const resident = [...run.spans];
+        for (const span of resident) settleSpanStatus(span, status, message);
+        for (const span of resident) spillSpan(run, span);
+        const rows = run.exporter.reconcile(resident);
+        run.exporter.postRows(rows);
         await run.exporter.flush();
         refreshIncidents(run);
+        publish(run, resident);
+      } else {
+        publish(run, run.spans);
       }
     } catch {
       run.status = status === "done" ? "error" : status;
+      publish(run, run.spans);
     }
-    publish(run, run.spans);
     emit(runEvent(run));
+    persist(run);
   }
 
   async function driveFixture(run) {
@@ -789,6 +884,13 @@ export async function startLive(options = {}) {
       worker: opened.agent,
       traceId: root.traceId,
       spans: [root, delegation, opened.agent],
+      labels: new Map([
+        [root.spanId, root.name],
+        [delegation.spanId, delegation.name],
+        [opened.agent.spanId, opened.agent.name],
+      ]),
+      spilled: 0,
+      boundaryMs: null,
       session: createGrokSession(opened.agent, opened.ids),
       output: "",
       sawRecord: false,
@@ -915,7 +1017,8 @@ export async function startLive(options = {}) {
           runs: runs.map((run) => ({
             ...runEvent(run),
             output: run.output,
-            spans: run.spans.map((span) => spanView(span, run.spans)),
+            spans: run.spans.map((span) => spanView(span, run)),
+            bounds: run.spilled ? { boundaryMs: run.boundaryMs, spilled: run.spilled } : null,
           })),
         }));
         const beat = setInterval(() => {
@@ -954,6 +1057,21 @@ export async function startLive(options = {}) {
       }
       if (req.url.includes("..") || req.url.includes("\\")) {
         sendJson(res, 404, { error: "not found" });
+        return;
+      }
+      const spanMatch = /^\/runs\/([0-9a-f]{16})\/spans$/.exec(url.pathname);
+      if (req.method === "GET" && spanMatch) {
+        const run = runs.find((item) => item.id === spanMatch[1]);
+        if (!run) {
+          sendJson(res, 404, { error: "not found" });
+          return;
+        }
+        const from = queryWhole(url.searchParams.get("from"), Number.MAX_SAFE_INTEGER);
+        const to = queryWhole(url.searchParams.get("to"), Number.MAX_SAFE_INTEGER);
+        const offset = queryWhole(url.searchParams.get("offset"), Number.MAX_SAFE_INTEGER) ?? 0;
+        const limit = queryWhole(url.searchParams.get("limit"), 1000) ?? 100;
+        persist(run);
+        sendJson(res, 200, pageSpans(storedRows(run), { from, to, offset, limit }));
         return;
       }
       const incidentMatch = /^\/runs\/([0-9a-f]{16})\/incidents\/([0-9a-f]{16})$/.exec(url.pathname);
@@ -1000,13 +1118,19 @@ export async function startLive(options = {}) {
     }
   }, 1000);
   degradeTimer.unref();
+  const boundsTimer = setInterval(() => {
+    for (const run of runs) persist(run);
+  }, 1000);
+  boundsTimer.unref();
 
   let shutting = null;
   async function shutdown() {
     if (shutting) return shutting;
     shutting = (async () => {
       clearInterval(degradeTimer);
+      clearInterval(boundsTimer);
       shuttingDown = true;
+      for (const run of runs) spillOpen(run);
       for (const run of runs) {
         if (run.status === "running") cancel(run);
       }

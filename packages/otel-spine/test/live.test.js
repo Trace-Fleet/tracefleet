@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_LOG_PORT, grafanaTraceUrl, settleSpanStatus, startLive } from "../demo/live-server.mjs";
 
 const packageDir = dirname(fileURLToPath(new URL(".", import.meta.url)));
@@ -675,6 +675,218 @@ test("a span that already finished keeps its status when the run is cancelled", 
   } finally {
     if (parser) await parser.cancel().catch(() => {});
     if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+function nano(ms) {
+  return (BigInt(ms) * 1000000n).toString();
+}
+
+function toolRecord(ms, name, sequence) {
+  return {
+    eventName: "grok_code.tool_result",
+    sequence,
+    timeUnixNano: nano(ms),
+    sessionId: "session",
+    promptId: "prompt",
+    toolUseId: `tool-${sequence}`,
+    attributes: { tool_name: name, success: true },
+  };
+}
+
+function hangWorker(dir, records) {
+  const worker = join(dir, "hang-worker.mjs");
+  const lines = records.map((record) => `process.stdout.write(${JSON.stringify(`${JSON.stringify(record)}\n`)});`);
+  writeFileSync(worker, `${lines.join("\n")}\nsetInterval(() => {}, 1000);\n`);
+  return worker;
+}
+
+test("the 8 hour window spills closed spans and keeps open spans", { timeout: 10000 }, async () => {
+  const windowMs = 28_800_000;
+  const now = 20_000_000_000;
+  const oldMs = now - windowMs - 1;
+  const youngMs = now - windowMs + 1;
+  let clock = now;
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-window-"));
+  const worker = hangWorker(stateDir, [
+    toolRecord(oldMs, "old_tool", 1),
+    toolRecord(youngMs, "young_tool", 2),
+  ]);
+  let live;
+  let parser;
+  let second;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureWorker: worker,
+      otlpEndpoint: null,
+      memWindowMs: windowMs,
+      now: () => clock,
+    });
+    const page = await fetch(live.url);
+    const html = await page.text();
+    assert.match(html, /id="bounds"/);
+    assert.match(html, /bounds\.textContent/);
+    assert.equal(html.includes("bounds.innerHTML"), false);
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "window", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202);
+    let bounds = null;
+    while (!bounds) {
+      const msg = await parser.next();
+      if (msg.type === "bounds" && msg.runId === accepted.runId) bounds = msg;
+    }
+    assert.equal(bounds.boundaryMs, now - windowMs);
+    assert.equal(bounds.spilled, 1);
+    const again = await fetch(`${live.url}events`);
+    second = sseParser(again);
+    let snapshot = null;
+    while (!snapshot) {
+      const msg = await second.next();
+      if (msg.type === "snapshot") snapshot = msg;
+    }
+    const resident = snapshot.runs[0].spans;
+    const tools = resident.map((span) => span.attributes["gen_ai.tool.name"]).filter(Boolean);
+    assert.equal(tools.includes("young_tool"), true);
+    assert.equal(tools.includes("old_tool"), false);
+    assert.equal(resident.some((span) => span.status === "running"), true);
+    assert.equal(snapshot.runs[0].bounds.boundaryMs, now - windowMs);
+    assert.equal(snapshot.runs[0].bounds.spilled, 1);
+    const queried = await fetch(`${live.url}runs/${accepted.runId}/spans?from=${oldMs}&to=${oldMs}&limit=10&offset=0`);
+    const body = await queried.json();
+    assert.equal(queried.status, 200);
+    assert.equal(body.total, 1);
+    assert.equal(body.spans.length, 1);
+    assert.equal(body.spans[0].attributes["gen_ai.tool.name"], "old_tool");
+    const paged = await fetch(`${live.url}runs/${accepted.runId}/spans?limit=1&offset=0`);
+    const firstPage = await paged.json();
+    assert.equal(firstPage.limit, 1);
+    assert.equal(firstPage.spans.length, 1);
+    assert.equal(firstPage.total > 1, true);
+    const bad = await fetch(`${live.url}runs/${accepted.runId}/spans?from=nope`);
+    const badBody = await bad.json();
+    assert.equal(bad.status, 400);
+    assert.equal(badBody.error, "bad request");
+    clock = youngMs + windowMs + 1;
+    const moved = await fetch(`${live.url}runs/${accepted.runId}/spans?from=${youngMs}&to=${youngMs}`);
+    const young = await moved.json();
+    assert.equal(young.spans.some((span) => span.attributes["gen_ai.tool.name"] === "young_tool"), true);
+    assert.equal(young.spans.some((span) => span.attributes["gen_ai.tool.name"] === "old_tool"), false);
+    let nextBounds = null;
+    while (!nextBounds) {
+      const msg = await parser.next();
+      if (msg.type === "bounds" && msg.spilled === 2) nextBounds = msg;
+    }
+    assert.equal(nextBounds.boundaryMs, clock - windowMs);
+    const third = await fetch(`${live.url}events`);
+    const thirdParser = sseParser(third);
+    let after = null;
+    while (!after) {
+      const msg = await thirdParser.next();
+      if (msg.type === "snapshot") after = msg;
+    }
+    await thirdParser.cancel();
+    const names = after.runs[0].spans.map((span) => span.attributes["gen_ai.tool.name"]).filter(Boolean);
+    assert.equal(names.includes("young_tool"), false);
+    assert.equal(names.includes("old_tool"), false);
+    assert.equal(after.runs[0].spans.some((span) => span.status === "running"), true);
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (second) await second.cancel().catch(() => {});
+    if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("a killed run keeps spans that already ended", { timeout: 10000 }, async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-kill-"));
+  const worker = hangWorker(stateDir, [toolRecord(Date.now(), "run_terminal_command", 1)]);
+  const boot = join(stateDir, "boot.mjs");
+  const server = pathToFileURL(join(packageDir, "demo", "live-server.mjs")).href;
+  writeFileSync(boot, `import { startLive } from ${JSON.stringify(server)};
+const live = await startLive({
+  port: 0,
+  stateDir: ${JSON.stringify(stateDir)},
+  backend: "fixture",
+  fixtureWorker: ${JSON.stringify(worker)},
+  otlpEndpoint: null,
+  env: process.env,
+});
+process.stdout.write("listening 127.0.0.1:" + live.port + "\\n");
+setInterval(() => {}, 1000);
+`);
+  const env = { ...process.env };
+  delete env.TRACEFLEET_DEGRADE;
+  delete env.TRACEFLEET_OTLP_ENDPOINT;
+  delete env.TRACEFLEET_FIXTURE_GAP_MS;
+  delete env.TRACEFLEET_LIVE_MEM_WINDOW_MS;
+  const child = spawn(process.execPath, [boot], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let output = "";
+  child.stdout.on("data", (chunk) => {
+    output += chunk.toString("utf8");
+  });
+  child.stderr.on("data", (chunk) => {
+    output += chunk.toString("utf8");
+  });
+  let workerPid = null;
+  try {
+    let port = null;
+    for (let i = 0; i < 50 && port == null; i += 1) {
+      const match = /listening 127\.0\.0\.1:(\d+)/.exec(output);
+      if (match) port = Number(match[1]);
+      else await delay(20);
+    }
+    assert.ok(port, output);
+    const posted = await fetch(`http://127.0.0.1:${port}/runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "kill", backend: "fixture" }),
+    });
+    assert.equal(posted.status, 202, await posted.text());
+    let text = "";
+    for (let i = 0; i < 50 && !text.includes("\"code\":\"ok\""); i += 1) {
+      const files = walkJsonl(stateDir);
+      text = files.map((file) => readFileSync(file, "utf8")).join("\n");
+      if (!text.includes("\"code\":\"ok\"")) await delay(20);
+    }
+    assert.match(text, /"code":"ok"/);
+    const health = await fetch(`http://127.0.0.1:${port}/health`).then((response) => response.json());
+    workerPid = health.workers[0] ?? null;
+    child.kill("SIGKILL");
+    const code = await new Promise((resolve) => child.once("exit", resolve));
+    assert.equal(code, null);
+    assert.equal(child.signalCode, "SIGKILL");
+    const files = walkJsonl(stateDir);
+    assert.equal(files.length, 1);
+    const saved = readFileSync(files[0], "utf8");
+    assert.match(saved, /"code":"ok"/);
+    assert.equal(saved.includes("cancelled"), false);
+    const rows = saved.trim().split("\n").map((line) => JSON.parse(line));
+    const tool = rows.find((row) => row.attributes["gen_ai.tool.name"] === "run_terminal_command");
+    assert.equal(tool.status.code, "ok");
+  } finally {
+    if (child.exitCode == null && !child.signalCode) child.kill("SIGKILL");
+    if (workerPid) {
+      try {
+        process.kill(workerPid, "SIGKILL");
+      } catch {
+        workerPid = null;
+      }
+    }
     rmSync(stateDir, { recursive: true, force: true });
   }
 });

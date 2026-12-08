@@ -113,6 +113,26 @@ export function createGrokSession(agent, ids) {
       }
       return { span, opened };
     },
+    detach(spanIds) {
+      const drop = new Set(spanIds);
+      for (const [span, bucket] of usage) {
+        if (!drop.has(span.spanId)) continue;
+        span.attributes["gen_ai.usage.input_tokens"] = bucket.input_tokens;
+        span.attributes["gen_ai.usage.output_tokens"] = bucket.output_tokens;
+        span.attributes.cost_usd_micros = bucket.cost_usd_micros;
+        usage.delete(span);
+      }
+      for (const [key, span] of tools) {
+        if (!drop.has(span.spanId)) continue;
+        tools.delete(key);
+        seen.delete(span);
+      }
+      for (const [key, span] of llms) {
+        if (!drop.has(span.spanId)) continue;
+        llms.delete(key);
+        seen.delete(span);
+      }
+    },
     finish() {
       for (const [span, bucket] of usage) {
         span.attributes["gen_ai.usage.input_tokens"] = bucket.input_tokens;

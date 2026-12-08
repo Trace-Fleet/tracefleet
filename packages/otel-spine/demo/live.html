@@ -31,6 +31,8 @@
     #note { color: var(--muted); margin: 0 0 16px; }
     #degrade { display: grid; gap: 8px; margin: 0 0 12px; }
     #degrade:empty { display: none; }
+    #bounds { color: var(--run); margin: 0 0 12px; }
+    #bounds:empty { display: none; }
     .flag { margin: 0; padding: 10px 12px; border-radius: 10px; }
     .flag.provider { background: #3a2a14; color: var(--run); }
     .flag.local { background: #2a2420; color: var(--text); }
@@ -105,6 +107,7 @@
   <main>
     <p id="note"></p>
     <div id="degrade"></div>
+    <p id="bounds"></p>
     <form id="form">
       <label for="prompt-input">Prompt</label>
       <textarea id="prompt-input" name="prompt">Use the terminal tool to run `echo tracefleet-demo`, then reply with exactly: done</textarea>
@@ -267,12 +270,16 @@
           ? "grok is on PATH. fixture replays the committed capture and does not call a model. Live model calls are grok only."
           : "grok is not on PATH. fixture replays the committed capture and does not call a model. Live model calls are grok only.";
         flags.clear();
+        bounds.textContent = "";
         renderFlags();
         render();
         return;
       }
       if (msg.type === "snapshot") {
-        for (const run of msg.runs || []) remember(run);
+        for (const run of msg.runs || []) {
+          remember(run);
+          if (run.bounds) showBounds(run.bounds);
+        }
         if (!selected && runs.size) selected = [...runs.keys()].at(-1);
         render();
         return;
@@ -298,6 +305,10 @@
         render();
         return;
       }
+      if (msg.type === "bounds") {
+        showBounds(msg);
+        return;
+      }
       if (msg.type === "degradation") {
         for (const item of msg.items || []) {
           flags.set(`${item.runId}|${item.provider}|${item.kind}|${item.classification}`, item);
@@ -307,7 +318,14 @@
     }
 
     const degradeBox = document.querySelector("#degrade");
+    const bounds = document.querySelector("#bounds");
     const flags = new Map();
+
+    function showBounds(item) {
+      if (!item || typeof item.boundaryMs !== "number" || typeof item.spilled !== "number") return;
+      const when = new Date(item.boundaryMs).toISOString();
+      bounds.textContent = `Memory window boundary ${when}. ${item.spilled} spans spilled.`;
+    }
 
     function safeLoopback(value) {
       return typeof value === "string" && value.startsWith("http://127.0.0.1:3001/");
