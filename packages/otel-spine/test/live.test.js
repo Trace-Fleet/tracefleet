@@ -1022,6 +1022,71 @@ test("finish does not put an evicted span back on the page", { timeout: 10000 },
   }
 });
 
+test("finish publishes the final status before a slow export flush", { timeout: 15000 }, async () => {
+  const windowMs = 28_800_000;
+  const now = 20_000_000_000;
+  const oldMs = now - windowMs - 1;
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-flush-"));
+  const worker = workerScript(stateDir, [
+    {
+      eventName: "grok_code.session_start",
+      sequence: 1,
+      timeUnixNano: nano(oldMs),
+      sessionId: "session",
+      promptId: null,
+      toolUseId: null,
+      attributes: {},
+    },
+  ], false);
+  const sink = await listen((req, res) => {
+    req.on("data", () => {});
+    req.on("error", () => {});
+    res.on("error", () => {});
+  });
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureWorker: worker,
+      otlpEndpoint: `http://127.0.0.1:${sink.address().port}/v1/traces`,
+      memWindowMs: windowMs,
+      boundsIntervalMs: 10,
+      now: () => now,
+    });
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "flush", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202);
+    let chief = null;
+    let terminal = null;
+    while (!terminal) {
+      const msg = await parser.next();
+      if (msg.type === "span" && msg.runId === accepted.runId && msg.span.name === "invoke_agent chief-of-staff") chief = msg.span;
+      if (msg.type === "run" && msg.runId === accepted.runId && msg.status !== "running") terminal = msg;
+    }
+    assert.equal(terminal.status, "done");
+    assert.equal(chief.status, "ok");
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (live) await live.shutdown();
+    await close(sink);
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
 test("a killed run keeps spans that already ended", { timeout: 10000 }, async () => {
   const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-kill-"));
   const worker = hangWorker(stateDir, [toolRecord(Date.now(), "run_terminal_command", 1)]);

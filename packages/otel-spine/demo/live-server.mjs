@@ -292,6 +292,9 @@ export async function startLive(options = {}) {
   const windowMs = Number.isSafeInteger(options.memWindowMs) && options.memWindowMs >= 0
     ? options.memWindowMs
     : liveLimits(env).windowMs;
+  const boundsIntervalMs = Number.isSafeInteger(options.boundsIntervalMs) && options.boundsIntervalMs > 0
+    ? options.boundsIntervalMs
+    : 1000;
   const clock = typeof options.now === "function" ? options.now : () => Date.now();
   const incidents = new Map();
   const runs = [];
@@ -795,9 +798,10 @@ export async function startLive(options = {}) {
         for (const span of finals) spillSpan(run, span);
         const rows = run.exporter.reconcile(finals);
         run.exporter.postRows(rows);
+        const resident = [...run.spans];
+        publish(run, resident);
         await run.exporter.flush();
         refreshIncidents(run);
-        publish(run, run.spans);
       } else {
         publish(run, run.spans);
       }
@@ -1164,7 +1168,7 @@ export async function startLive(options = {}) {
   degradeTimer.unref();
   const boundsTimer = setInterval(() => {
     for (const run of runs) persist(run);
-  }, 1000);
+  }, boundsIntervalMs);
   boundsTimer.unref();
 
   let shutting = null;
