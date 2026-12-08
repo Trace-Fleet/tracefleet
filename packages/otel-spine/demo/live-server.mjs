@@ -543,17 +543,46 @@ export async function startLive(options = {}) {
     run.exporter.spill(span);
   }
 
+  function heldSpan(run, spanId) {
+    if (!spanId) return null;
+    const resident = run.spans.find((item) => item.spanId === spanId);
+    if (resident) return resident;
+    if (run.root?.spanId === spanId) return run.root;
+    if (run.delegation?.spanId === spanId) return run.delegation;
+    if (run.worker?.spanId === spanId) return run.worker;
+    return run.session?.spanById?.(spanId) ?? null;
+  }
+
+  function trackedSpans(run) {
+    const out = [];
+    const seen = new Set();
+    function add(span) {
+      if (!span || seen.has(span.spanId)) return;
+      seen.add(span.spanId);
+      out.push(span);
+    }
+    for (const span of run.spans) add(span);
+    add(run.root);
+    add(run.delegation);
+    add(run.worker);
+    for (const span of run.session?.spans?.() ?? []) add(span);
+    return out;
+  }
+
   function foldIntoParents(run, span) {
-    const byId = new Map(run.spans.map((item) => [item.spanId, item]));
+    const updated = [];
     let parentId = span.parentSpanId;
     const seen = new Set();
-    while (parentId && byId.has(parentId) && !seen.has(parentId)) {
+    while (parentId && !seen.has(parentId)) {
       seen.add(parentId);
-      const parent = byId.get(parentId);
+      const parent = heldSpan(run, parentId);
+      if (!parent) break;
       considerTime(parent, span.startTimeUnixNano);
       considerTime(parent, span.endTimeUnixNano);
+      updated.push(parent);
       parentId = parent.parentSpanId;
     }
+    return updated;
   }
 
   function spillOpen(run) {
@@ -565,11 +594,12 @@ export async function startLive(options = {}) {
 
   function persist(run) {
     if (!run.exporter || !run.spans) return;
-    const choice = chooseResident(run.spans, readClock(), windowMs);
-    for (const span of choice.evict) foldIntoParents(run, span);
-    if (choice.evict.length > 0 && run.session?.detach) {
-      run.session.detach(choice.evict.map((span) => span.spanId));
+    const folded = [];
+    for (const span of [...run.spans]) folded.push(...foldIntoParents(run, span));
+    for (const parent of folded) {
+      if (!run.spans.includes(parent)) run.spans.push(parent);
     }
+    const choice = chooseResident(run.spans, readClock(), windowMs);
     for (const span of run.spans) {
       if (!spanIsOpen(span)) spillSpan(run, span);
     }
@@ -577,12 +607,18 @@ export async function startLive(options = {}) {
     for (const span of choice.keep) {
       if (spanIsOpen(span)) spillSpan(run, span);
     }
+    if (!run.spilledIds) run.spilledIds = new Set();
+    let added = 0;
     for (const span of choice.evict) {
       remember(run, span);
       run.exporter.forget(span.spanId);
+      if (run.spilledIds.has(span.spanId)) continue;
+      run.spilledIds.add(span.spanId);
+      added += 1;
     }
     run.spans = choice.keep;
-    run.spilled += choice.evict.length;
+    if (added === 0 && run.boundaryMs === choice.cutoff) return;
+    run.spilled += added;
     run.boundaryMs = choice.cutoff;
     emit({
       type: "bounds",
@@ -746,14 +782,15 @@ export async function startLive(options = {}) {
       syncDegrade(run, Date.now());
       if (run.exporter && !run.exported) {
         run.exported = true;
-        const resident = [...run.spans];
-        for (const span of resident) settleSpanStatus(span, status, message);
-        for (const span of resident) spillSpan(run, span);
-        const rows = run.exporter.reconcile(resident);
+        const visible = [...run.spans];
+        const finals = trackedSpans(run);
+        for (const span of finals) settleSpanStatus(span, status, message);
+        for (const span of finals) spillSpan(run, span);
+        const rows = run.exporter.reconcile(finals);
         run.exporter.postRows(rows);
         await run.exporter.flush();
         refreshIncidents(run);
-        publish(run, resident);
+        publish(run, visible);
       } else {
         publish(run, run.spans);
       }

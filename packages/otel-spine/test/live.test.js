@@ -730,6 +730,7 @@ test("the 8 hour window spills closed spans and keeps open spans", { timeout: 10
     const html = await page.text();
     assert.match(html, /id="bounds"/);
     assert.match(html, /bounds\.textContent/);
+    assert.match(html, /showBounds\(run\.bounds\)/);
     assert.equal(html.includes("bounds.innerHTML"), false);
     const events = await fetch(`${live.url}events`);
     parser = sseParser(events);
@@ -807,6 +808,70 @@ test("the 8 hour window spills closed spans and keeps open spans", { timeout: 10
   } finally {
     if (parser) await parser.cancel().catch(() => {});
     if (second) await second.cancel().catch(() => {});
+    if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("a later record stays on the span that already left memory", { timeout: 10000 }, async () => {
+  const windowMs = 28_800_000;
+  const now = 20_000_000_000;
+  const oldMs = now - windowMs - 1;
+  const laterMs = oldMs + 10_000;
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-reattach-"));
+  const worker = hangWorker(stateDir, [
+    {
+      eventName: "grok_code.assistant_response",
+      sequence: 1,
+      timeUnixNano: nano(oldMs),
+      sessionId: "session",
+      promptId: "prompt",
+      toolUseId: null,
+      attributes: { model: "grok-4.7" },
+    },
+    {
+      eventName: "grok_code.tool_result",
+      sequence: 2,
+      timeUnixNano: nano(laterMs),
+      sessionId: "session",
+      promptId: "prompt",
+      toolUseId: "tool-1",
+      attributes: { tool_name: "run_terminal_command", success: true, model: "grok-4.7" },
+    },
+  ]);
+  let live;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureWorker: worker,
+      otlpEndpoint: null,
+      memWindowMs: windowMs,
+      now: () => now,
+    });
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "reattach", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202);
+    let body = null;
+    for (let i = 0; i < 50; i += 1) {
+      const response = await fetch(`${live.url}runs/${accepted.runId}/spans?limit=20`);
+      body = await response.json();
+      const tools = (body.spans || []).filter((span) => span.attributes?.["gen_ai.tool.name"] === "run_terminal_command");
+      if (tools.length === 1) break;
+      await delay(20);
+    }
+    const chats = body.spans.filter((span) => span.name.startsWith("chat "));
+    const tools = body.spans.filter((span) => span.attributes?.["gen_ai.tool.name"] === "run_terminal_command");
+    assert.equal(chats.length, 1);
+    assert.equal(tools.length, 1);
+    assert.equal(BigInt(chats[0].endTimeUnixNano) >= BigInt(tools[0].endTimeUnixNano), true);
+    assert.equal(chats[0].endTimeUnixNano, nano(laterMs));
+  } finally {
     if (live) await live.shutdown();
     rmSync(stateDir, { recursive: true, force: true });
   }

@@ -221,8 +221,10 @@
         promptLine.textContent = "";
         traceLine.textContent = "";
         output.textContent = "";
+        showBounds(null);
         return;
       }
+      showBounds(run.bounds);
       for (const row of ordered(run.spans || [])) {
         const tr = document.createElement("tr");
         const name = cell(row.span.name);
@@ -256,6 +258,7 @@
         ...run,
         spans: run.spans || prev.spans,
         output: run.output != null ? run.output : prev.output,
+        bounds: Object.prototype.hasOwnProperty.call(run, "bounds") ? run.bounds : prev.bounds,
       });
     }
 
@@ -276,10 +279,7 @@
         return;
       }
       if (msg.type === "snapshot") {
-        for (const run of msg.runs || []) {
-          remember(run);
-          if (run.bounds) showBounds(run.bounds);
-        }
+        for (const run of msg.runs || []) remember(run);
         if (!selected && runs.size) selected = [...runs.keys()].at(-1);
         render();
         return;
@@ -306,7 +306,10 @@
         return;
       }
       if (msg.type === "bounds") {
-        showBounds(msg);
+        const run = runs.get(msg.runId);
+        if (!run) return;
+        run.bounds = { boundaryMs: msg.boundaryMs, spilled: msg.spilled };
+        render();
         return;
       }
       if (msg.type === "degradation") {
@@ -322,7 +325,10 @@
     const flags = new Map();
 
     function showBounds(item) {
-      if (!item || typeof item.boundaryMs !== "number" || typeof item.spilled !== "number") return;
+      if (!item || typeof item.boundaryMs !== "number" || typeof item.spilled !== "number") {
+        bounds.textContent = "";
+        return;
+      }
       const when = new Date(item.boundaryMs).toISOString();
       bounds.textContent = `Memory window boundary ${when}. ${item.spilled} spans spilled.`;
     }
