@@ -205,6 +205,13 @@ function childClosed(child) {
   });
 }
 
+export function settleSpanStatus(span, status, message) {
+  const current = span.status?.code;
+  if (current === "ok" || current === "error") return;
+  const code = status === "done" ? "ok" : "error";
+  span.status = code === "error" ? { code, ...(message ? { message } : {}) } : { code: "ok" };
+}
+
 function postOrder(spans) {
   const ids = new Set(spans.map((span) => span.spanId));
   const children = new Map();
@@ -649,9 +656,8 @@ export async function startLive(options = {}) {
       syncDegrade(run, Date.now());
       if (run.exporter && !run.exported) {
         run.exported = true;
-        const code = status === "done" ? "ok" : "error";
         for (const span of postOrder(run.spans)) {
-          span.status = code === "error" ? { code, ...(message ? { message } : {}) } : { code: "ok" };
+          settleSpanStatus(span, status, message);
           run.exporter.exportSpan(span);
         }
         await run.exporter.flush();

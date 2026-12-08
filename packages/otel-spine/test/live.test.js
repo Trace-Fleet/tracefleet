@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_LOG_PORT, grafanaTraceUrl, startLive } from "../demo/live-server.mjs";
+import { DEFAULT_LOG_PORT, grafanaTraceUrl, settleSpanStatus, startLive } from "../demo/live-server.mjs";
 
 const packageDir = dirname(fileURLToPath(new URL(".", import.meta.url)));
 const liveScript = join(packageDir, "demo", "live.mjs");
@@ -598,6 +598,83 @@ test("SIGTERM during a fixture run leaves no worker and records an error", { tim
     assertClean("cancelled jsonl", text);
   } finally {
     if (child.exitCode == null && !child.signalCode) child.kill("SIGKILL");
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("settleSpanStatus leaves a finished span alone", () => {
+  const ok = { status: { code: "ok" } };
+  const error = { status: { code: "error", message: "tool failed" } };
+  const open = {};
+  settleSpanStatus(ok, "cancelled", "cancelled");
+  settleSpanStatus(error, "done");
+  settleSpanStatus(open, "cancelled", "cancelled");
+  assert.deepEqual(ok.status, { code: "ok" });
+  assert.deepEqual(error.status, { code: "error", message: "tool failed" });
+  assert.deepEqual(open.status, { code: "error", message: "cancelled" });
+  const done = {};
+  settleSpanStatus(done, "done", "ignored");
+  assert.deepEqual(done.status, { code: "ok" });
+});
+
+test("a span that already finished keeps its status when the run is cancelled", { timeout: 10000 }, async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-status-"));
+  const worker = join(stateDir, "hang-worker.mjs");
+  const time = `${Date.now()}000000`;
+  writeFileSync(worker, `process.stdout.write(${JSON.stringify(`${JSON.stringify({
+    eventName: "grok_code.tool_result",
+    sequence: 1,
+    timeUnixNano: time,
+    sessionId: "session",
+    promptId: "prompt",
+    toolUseId: "tool",
+    attributes: { tool_name: "run_terminal_command", success: true },
+  })}\n`)});\nsetInterval(() => {}, 1000);\n`);
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureWorker: worker,
+      otlpEndpoint: null,
+    });
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "status", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202);
+    let closed = null;
+    while (!closed) {
+      const msg = await parser.next();
+      if (msg.type === "span" && msg.runId === accepted.runId && msg.span.status === "ok" && msg.span.attributes["gen_ai.tool.name"] === "run_terminal_command") {
+        closed = msg.span;
+      }
+    }
+    assert.equal(closed.status, "ok");
+    await live.shutdown();
+    live = null;
+    const files = walkJsonl(stateDir);
+    assert.equal(files.length, 1);
+    const lines = readFileSync(files[0], "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    const tool = lines.find((line) => line.attributes["gen_ai.tool.name"] === "run_terminal_command");
+    const root = lines.find((line) => line.name === "invoke_agent chief-of-staff");
+    assert.equal(tool.status.code, "ok");
+    assert.equal(root.status.code, "error");
+    assert.equal(root.status.message, "cancelled");
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (live) await live.shutdown();
     rmSync(stateDir, { recursive: true, force: true });
   }
 });
