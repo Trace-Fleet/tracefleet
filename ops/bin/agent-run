@@ -1,0 +1,31 @@
+#!/bin/sh
+set -eu
+here=
+case "$0" in
+  */*)
+    here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+    ;;
+  *)
+    rest=$PATH
+    while [ -n "$rest" ]; do
+      dir=${rest%%:*}
+      case "$rest" in
+        *:*) rest=${rest#*:} ;;
+        *) rest= ;;
+      esac
+      if [ -n "$dir" ] && [ -x "$dir/agent-run" ] && [ ! -d "$dir/agent-run" ]; then
+        here=$(CDPATH='' cd -- "$dir" && pwd)
+        break
+      fi
+    done
+    ;;
+esac
+if [ -z "$here" ]; then
+  printf '%s\n' 'agent-run: cannot find its own directory' >&2
+  exit 127
+fi
+if ! command -v node >/dev/null 2>&1; then
+  printf '%s\n' 'agent-run: node not found on PATH' >&2
+  exit 127
+fi
+exec node "$here/agent-run.mjs" "$@"
