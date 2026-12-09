@@ -65,7 +65,7 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 - Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone).
 - Days 9–12: new otel spine, GenAI and delegation attributes, W3C propagation.
 - Days 13–15: Replay dashboard + 90-second demo video + kill-switch test.
-- Then apply to Grok for Builders with repo + demo.
+- Grok for Builders application: confirmed submitted as of 2026-12-09 (Ryan).
 
 ### potetos-for-everyone skills to pull in when needed
 - These skills exist in potetos-for-everyone (TheOnlyFusionCube/potetos-for-everyone, main at 79595c9, version 0.1.0) but are not in the repo's committed `.agents/skills`. Pull them in only when a PoC step needs them.
@@ -83,7 +83,7 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 Everything on the Omarchy box; the Git repo once it exists; implementation of foundation and observability layer; evidence for every claim.
 
 ## Ryan owns
-Fresh Omarchy install and USB boot; GitHub org/repo creation and access grants; explicit "yes" before any destructive or external action; Grok for Builders submission; final personal-bot creation.
+Fresh Omarchy install and USB boot; GitHub org/repo creation and access grants; explicit "yes" before any destructive or external action; final personal-bot creation.
 
 ## Next Immediate Action
 Finish the fresh Omarchy install, then confirm mise + pnpm + aliases. Report versions and status.
