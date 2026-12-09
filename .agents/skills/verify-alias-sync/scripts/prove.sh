@@ -91,8 +91,20 @@ check_break() {
   got=$(tr -d '\n' < "$EVID/break.exit")
   [ "$got" = "1" ] || return 1
   [ -n "$seed" ] || return 1
-  grep -q '^changed:' "$EVID/break.out" || return 1
-  grep -qxF "  ${seed}" "$EVID/break.out"
+  awk -v seed="$seed" '
+    NR == 1 {
+      if ($0 !~ /^drift: 0 missing, 0 extra, [0-9]+ changed$/) exit 1
+      next
+    }
+    $0 == "changed:" { section = "changed"; next }
+    $0 ~ /^missing \(/ { section = "missing"; next }
+    $0 ~ /^extra \(/ { section = "extra"; next }
+    $0 ~ /^  [^[:space:]]/ {
+      if (section == "changed" && substr($0, 3) == seed) found = 1
+      next
+    }
+    END { if (!found) exit 1 }
+  ' "$EVID/break.out"
 }
 
 check_live_io() {

@@ -19,9 +19,9 @@ test("prove.sh records a seeded alias change and rejects a report that omits it"
   const evid = mkdtempSync(join(tmpdir(), "alias-sync-prove-"));
   const run = runProve([], evid);
   const breakOut = readFileSync(join(evid, "break.out"), "utf8");
-  assert.match(breakOut, /^changed:/m);
   const seed = readFileSync(join(evid, "break.seed"), "utf8").trim();
-  assert.match(breakOut, new RegExp(`^  ${seed}$`, "m"));
+  assert.match(breakOut, /^drift: 0 missing, 0 extra, [0-9]+ changed$/m);
+  assert.match(breakOut, new RegExp(`^changed:\\n  ${seed}$`, "m"));
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const summary = readFileSync(join(evid, "summary.txt"), "utf8");
   assert.match(summary, /^PASS sync$/m);
@@ -37,4 +37,28 @@ test("prove.sh records a seeded alias change and rejects a report that omits it"
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, new RegExp(`break check: report does not name ${seed}`));
   assert.equal(readFileSync(join(evid, "break.out"), "utf8"), tampered);
+});
+
+test("break check rejects a seed listed under missing while changed names another alias", () => {
+  const evid = mkdtempSync(join(tmpdir(), "alias-sync-prove-"));
+  const seed = "__prove_break";
+  writeFileSync(join(evid, "break.exit"), "1\n");
+  writeFileSync(join(evid, "break.seed"), `${seed}\n`);
+  const report = [
+    "drift: 1 missing, 0 extra, 1 changed",
+    "",
+    "missing (in master, not live):",
+    `  ${seed}`,
+    "",
+    "changed:",
+    "  other",
+    "    master: a",
+    "    live:   b",
+    "",
+  ].join("\n");
+  writeFileSync(join(evid, "break.out"), report);
+  const rejected = runProve(["--check", "break"], evid);
+  assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+  assert.match(rejected.stderr, new RegExp(`break check: report does not name ${seed}`));
+  assert.equal(readFileSync(join(evid, "break.out"), "utf8"), report);
 });
