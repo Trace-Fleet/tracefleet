@@ -48,10 +48,10 @@ export function openWorkerSpan({ ids, parentEnv = {}, sessionId = null } = {}) {
   return { agent, ids: factory, parent };
 }
 
-export function runWorker(records, { ids, parentEnv = {} } = {}) {
+export function runWorker(records, { ids, parentEnv = {}, eventTarget } = {}) {
   const list = Array.isArray(records) ? records : [];
   const opened = openWorkerSpan({ ids, parentEnv, sessionId: sessionIdOf(list) });
-  const attached = attachGrok(opened.agent, list, opened.ids);
+  const attached = attachGrok(opened.agent, list, opened.ids, eventTarget);
   return {
     agent: opened.agent,
     llmSpans: attached.llmSpans,
@@ -60,7 +60,7 @@ export function runWorker(records, { ids, parentEnv = {} } = {}) {
   };
 }
 
-export function replayRecords(records, { ids = createIds(), exporter = null } = {}) {
+export function replayRecords(records, { ids = createIds(), exporter = null, eventTarget } = {}) {
   const list = Array.isArray(records) ? records : [];
   const sessionId = sessionIdOf(list);
   const root = openSpan({
@@ -81,7 +81,7 @@ export function replayRecords(records, { ids = createIds(), exporter = null } = 
     traceState: "tracefleet=delegator:chief-of-staff",
   });
   const env = traceEnv(delegation, {});
-  const worker = runWorker(list, { ids, parentEnv: env });
+  const worker = runWorker(list, { ids, parentEnv: env, eventTarget });
   root.startTimeUnixNano = worker.agent.startTimeUnixNano;
   root.endTimeUnixNano = worker.agent.endTimeUnixNano;
   delegation.startTimeUnixNano = worker.agent.startTimeUnixNano;

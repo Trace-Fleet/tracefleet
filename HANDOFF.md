@@ -56,14 +56,14 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 ## Observability Layer (the product)
 - The spine is new code in `packages/otel-spine`. [agent-otel-kit](https://github.com/s3onghyun/agent-otel-kit) and [hermes-otel](https://github.com/briancaffey/hermes-otel) were evaluated and were not used as a code base. No code from either repository is in this tree. See [NOTICE.md](NOTICE.md).
 - The spine uses a nested span hierarchy (agent, llm, tool, skill, subagent), W3C Trace Context propagation, fan-out to a local JSONL file and an optional OTLP endpoint, and GenAI semantic-convention attributes plus delegation attributes.
-- Consume Grok Build's native external OTEL stream where possible (avoid re-instrumenting).
+- Consume Grok Build's native external OTEL stream where possible (avoid re-instrumenting). The CLI stream (`GROK_EXTERNAL_OTEL`) and the enterprise server-side export are logs and metrics only. Neither carries span parentage. The spine builds one chief-of-staff → worker trace from the CLI logs.
 - Decision Replay dashboard (Grafana): click a chief-of-staff span, see the full delegation tree.
 - Kill-switch scripts (fleet-stop / fleet-start) bound to Hyprland hotkeys.
 
 ## 15-Day PoC Path
 - Days 1–4: Foundation (steps 1–8).
 - Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone).
-- Days 9–12: new otel spine, GenAI and delegation attributes, W3C propagation.
+- Days 9–12: otel spine, GenAI and delegation attributes, W3C propagation. Status: the spine replays chief-of-staff → worker from Grok CLI external logs (`packages/otel-spine`, fixture `grok-1.0.100`). Those logs have empty trace and span ids. There is no native span tree to consume. Metrics are not replayed. The enterprise `cursor.*` export is also logs and metrics without trace ids, and it is not wired. A cloud agent could not run `grok`, so a new real capture was not taken.
 - Days 13–15: Replay dashboard + 90-second demo video + kill-switch test.
 - Grok for Builders application: confirmed submitted as of 2026-12-09 (Ryan).
 
