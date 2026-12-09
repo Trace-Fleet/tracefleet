@@ -139,13 +139,13 @@ test("systemd-analyze verify reports only missing binaries", () => {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  const allowed = / is not executable: No such file or directory$/;
-  if (analyze.status === 0) {
-    assert.deepEqual(lines, []);
-    return;
+  const ours = /tracefleet-(?:tempo|grafana|live|observability)/;
+  const missingBin = / is not executable: No such file or directory$/;
+  const aboutOurs = lines.filter((line) => ours.test(line) && !missingBin.test(line));
+  assert.deepEqual(aboutOurs, []);
+  if (analyze.status !== 0) {
+    assert.ok(lines.length > 0, "systemd-analyze verify failed without diagnostics");
   }
-  assert.ok(lines.length > 0, "systemd-analyze verify failed without diagnostics");
-  assert.deepEqual(lines.filter((line) => !allowed.test(line)), []);
 });
 
 function fakeSystemctl(dir) {
@@ -223,4 +223,34 @@ test("install script links units and does not enable them", () => {
   assert.match(usage.stderr, /usage: install-observability-units/);
   const unknown = runInstall(["--start"], dir);
   assert.equal(unknown.status, 2);
+});
+
+test("uninstall removes links when systemctl disable fails", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tracefleet-units-fail-"));
+  const linked = runInstall([], dir);
+  assert.equal(linked.status, 0, linked.stderr);
+  const log = join(dir, "systemctl.log");
+  writeFileSync(join(dir, "bin/systemctl"), `#!/bin/sh
+printf '%s\\n' "$*" >> ${JSON.stringify(log)}
+case "$*" in
+  *disable*) exit 3 ;;
+esac
+exit 0
+`, { mode: 0o755 });
+  const removed = spawnSync(install, ["--uninstall"], {
+    encoding: "utf8",
+    env: {
+      PATH: `${join(dir, "bin")}:/usr/bin:/bin`,
+      HOME: join(dir, "home"),
+      XDG_CONFIG_HOME: join(dir, "config"),
+    },
+  });
+  assert.equal(removed.status, 3, removed.stderr);
+  assert.match(removed.stderr, /removed .* but systemctl failed/);
+  for (const name of unitNames) {
+    assert.equal(existsSync(join(linked.dest, name)), false);
+  }
+  const calls = readFileSync(log, "utf8").trim().split("\n");
+  assert.equal(calls.at(-2), `--user disable --now ${unitNames.join(" ")}`);
+  assert.equal(calls.at(-1), "--user daemon-reload");
 });

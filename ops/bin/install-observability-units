@@ -58,14 +58,24 @@ if [ "$uninstall" -eq 1 ]; then
       present=1
     fi
   done
+  stop_status=0
   if [ "$present" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
-    systemctl --user disable --now $unit_list
+    systemctl --user disable --now $unit_list || stop_status=$?
   fi
   for name in $unit_list; do
     rm -f "$dest/$name"
   done
+  reload_status=0
   if command -v systemctl >/dev/null 2>&1; then
-    systemctl --user daemon-reload
+    systemctl --user daemon-reload || reload_status=$?
+  fi
+  if [ "$stop_status" -ne 0 ]; then
+    printf 'install-observability-units: removed %s but systemctl failed\n' "$dest" >&2
+    exit "$stop_status"
+  fi
+  if [ "$reload_status" -ne 0 ]; then
+    printf 'install-observability-units: removed %s but systemctl failed\n' "$dest" >&2
+    exit "$reload_status"
   fi
   printf 'uninstalled %s\n' "$dest"
   exit 0
