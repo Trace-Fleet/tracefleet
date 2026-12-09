@@ -31,11 +31,9 @@ function sessionIdOf(records) {
   return null;
 }
 
-export function runWorker(records, { ids, parentEnv = {} } = {}) {
-  const list = Array.isArray(records) ? records : [];
+export function openWorkerSpan({ ids, parentEnv = {}, sessionId = null } = {}) {
   const parent = parentFromEnv(parentEnv);
   const factory = ids ?? createIds(parent ? spanStartFromTracestate(parent.traceState) : 1);
-  const sessionId = sessionIdOf(list);
   const delegatedBy = parent ? delegatorFromTracestate(parent.traceState) : null;
   const agent = openSpan({
     parent,
@@ -47,12 +45,18 @@ export function runWorker(records, { ids, parentEnv = {} } = {}) {
       ...(delegatedBy ? { "tracefleet.delegated_by": delegatedBy } : {}),
     },
   });
-  const attached = attachGrok(agent, list, factory);
+  return { agent, ids: factory, parent };
+}
+
+export function runWorker(records, { ids, parentEnv = {} } = {}) {
+  const list = Array.isArray(records) ? records : [];
+  const opened = openWorkerSpan({ ids, parentEnv, sessionId: sessionIdOf(list) });
+  const attached = attachGrok(opened.agent, list, opened.ids);
   return {
-    agent,
+    agent: opened.agent,
     llmSpans: attached.llmSpans,
     toolSpans: attached.toolSpans,
-    spans: [agent, ...attached.llmSpans, ...attached.toolSpans],
+    spans: [opened.agent, ...attached.llmSpans, ...attached.toolSpans],
   };
 }
 

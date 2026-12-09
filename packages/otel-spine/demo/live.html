@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tracefleet live</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #121510;
+      --panel: #1c2118;
+      --line: #31382c;
+      --text: #e7ecdf;
+      --muted: #9aa392;
+      --ok: #b6d98a;
+      --run: #e6c15a;
+      --err: #e39484;
+      --accent: #d6f25c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.45 ui-sans-serif, system-ui, sans-serif;
+    }
+    header, main { width: min(1100px, calc(100% - 32px)); margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: baseline; padding: 22px 0 8px; }
+    h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.02em; }
+    #backend { color: var(--accent); font-weight: 650; }
+    #note { color: var(--muted); margin: 0 0 16px; }
+    #degrade { display: grid; gap: 8px; margin: 0 0 12px; }
+    #degrade:empty { display: none; }
+    #bounds { color: var(--run); margin: 0 0 12px; }
+    #bounds:empty { display: none; }
+    .flag { margin: 0; padding: 10px 12px; border-radius: 10px; }
+    .flag.provider { background: #3a2a14; color: var(--run); }
+    .flag.local { background: #2a2420; color: var(--text); }
+    .flag a { margin-left: 8px; }
+    form, article, aside { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+    form { padding: 14px; display: grid; gap: 10px; }
+    textarea {
+      width: 100%;
+      min-height: 76px;
+      resize: vertical;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #10140e;
+      color: var(--text);
+      padding: 10px;
+      font: 14px/1.4 ui-monospace, monospace;
+    }
+    .row { display: flex; gap: 10px; align-items: center; }
+    select, button {
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #10140e;
+      color: var(--text);
+      padding: 8px 12px;
+      font: inherit;
+    }
+    button { background: var(--accent); color: #1a2108; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .layout { display: grid; grid-template-columns: 240px 1fr; gap: 12px; margin: 12px 0 28px; }
+    aside, article { padding: 12px; min-height: 280px; }
+    h2 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+    li button {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--text);
+      font-weight: 500;
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+    }
+    li button[aria-current="true"] { border-color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 12px; }
+    th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 6px; }
+    td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+    .status { font-weight: 700; }
+    .running { color: var(--run); }
+    .ok { color: var(--ok); }
+    .error, .cancelled { color: var(--err); }
+    #prompt, #trace, #output { margin: 10px 0 0; }
+    #prompt, #trace { color: var(--muted); }
+    #output {
+      white-space: pre-wrap;
+      background: #10140e;
+      border-radius: 8px;
+      padding: 10px;
+      min-height: 72px;
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+    }
+    a { color: var(--accent); }
+    @media (max-width: 800px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>tracefleet live</h1>
+    <div>backend <span id="backend">…</span></div>
+  </header>
+  <main>
+    <p id="note"></p>
+    <div id="degrade"></div>
+    <p id="bounds"></p>
+    <form id="form">
+      <label for="prompt-input">Prompt</label>
+      <textarea id="prompt-input" name="prompt">Use the terminal tool to run `echo tracefleet-demo`, then reply with exactly: done</textarea>
+      <div class="row">
+        <label for="backend-choice">Backend</label>
+        <select id="backend-choice">
+          <option value="fixture">fixture</option>
+          <option value="grok">grok</option>
+        </select>
+        <button type="submit" id="run">Run</button>
+        <span id="form-error"></span>
+      </div>
+    </form>
+    <div class="layout">
+      <aside>
+        <h2>Traces</h2>
+        <ul id="runs"></ul>
+      </aside>
+      <article>
+        <h2>Span tree</h2>
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Parent</th><th>Duration</th><th>Status</th><th>Attributes</th></tr>
+          </thead>
+          <tbody id="tree"></tbody>
+        </table>
+        <p id="prompt"></p>
+        <p id="trace"></p>
+        <h2>Worker output</h2>
+        <pre id="output"></pre>
+      </article>
+    </div>
+  </main>
+  <script>
+    const runs = new Map();
+    let selected = null;
+    const backend = document.querySelector("#backend");
+    const note = document.querySelector("#note");
+    const choice = document.querySelector("#backend-choice");
+    const form = document.querySelector("#form");
+    const runButton = document.querySelector("#run");
+    const formError = document.querySelector("#form-error");
+    const runList = document.querySelector("#runs");
+    const tree = document.querySelector("#tree");
+    const promptLine = document.querySelector("#prompt");
+    const traceLine = document.querySelector("#trace");
+    const output = document.querySelector("#output");
+
+    function clear(node) {
+      while (node.firstChild) node.removeChild(node.firstChild);
+    }
+
+    function cell(text) {
+      const node = document.createElement("td");
+      node.textContent = text;
+      return node;
+    }
+
+    function statusClass(status) {
+      if (status === "ok") return "ok";
+      if (status === "running") return "running";
+      return "error";
+    }
+
+    function ordered(spans) {
+      const children = new Map();
+      for (const span of spans) {
+        const key = span.parentSpanId || "";
+        const list = children.get(key) || [];
+        list.push(span);
+        children.set(key, list);
+      }
+      const rows = [];
+      const seen = new Set();
+      function walk(span, depth) {
+        if (seen.has(span.spanId)) return;
+        seen.add(span.spanId);
+        rows.push({ span, depth });
+        for (const child of children.get(span.spanId) || []) walk(child, depth + 1);
+      }
+      for (const span of spans) {
+        if (!span.parentSpanId || !spans.some((item) => item.spanId === span.parentSpanId)) walk(span, 0);
+      }
+      return rows;
+    }
+
+    function attrs(span) {
+      return Object.entries(span.attributes || []).map(([key, value]) => `${key}=${value}`).join(" ");
+    }
+
+    function render() {
+      const busy = [...runs.values()].some((run) => run.status === "running");
+      runButton.disabled = busy;
+      clear(runList);
+      for (const run of runs.values()) {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = `${run.traceId.slice(0, 8)} ${run.status} ${run.backend}`;
+        if (run.runId === selected) button.setAttribute("aria-current", "true");
+        button.addEventListener("click", () => {
+          selected = run.runId;
+          render();
+        });
+        item.appendChild(button);
+        runList.appendChild(item);
+      }
+      const run = runs.get(selected);
+      clear(tree);
+      if (!run) {
+        promptLine.textContent = "";
+        traceLine.textContent = "";
+        output.textContent = "";
+        showBounds(null);
+        return;
+      }
+      showBounds(run.bounds);
+      for (const row of ordered(run.spans || [])) {
+        const tr = document.createElement("tr");
+        const name = cell(row.span.name);
+        name.style.paddingLeft = `${6 + row.depth * 16}px`;
+        tr.appendChild(name);
+        tr.appendChild(cell(row.span.parentName || "—"));
+        tr.appendChild(cell(row.span.durationMs == null ? "—" : `${row.span.durationMs}ms`));
+        const status = cell(row.span.statusMessage ? `${row.span.status} ${row.span.statusMessage}` : row.span.status);
+        status.className = `status ${statusClass(row.span.status)}`;
+        tr.appendChild(status);
+        tr.appendChild(cell(attrs(row.span)));
+        tree.appendChild(tr);
+      }
+      promptLine.textContent = run.prompt;
+      clear(traceLine);
+      traceLine.appendChild(document.createTextNode(`trace ${run.traceId} `));
+      if (run.grafanaUrl) {
+        const link = document.createElement("a");
+        link.href = run.grafanaUrl;
+        link.textContent = "Grafana";
+        traceLine.appendChild(link);
+      }
+      output.textContent = run.output || "";
+      output.scrollTop = output.scrollHeight;
+    }
+
+    function remember(run) {
+      const prev = runs.get(run.runId) || { spans: [], output: "" };
+      runs.set(run.runId, {
+        ...prev,
+        ...run,
+        spans: run.spans || prev.spans,
+        output: run.output != null ? run.output : prev.output,
+        bounds: Object.prototype.hasOwnProperty.call(run, "bounds") ? run.bounds : prev.bounds,
+      });
+    }
+
+    function onMessage(raw) {
+      const msg = JSON.parse(raw);
+      if (msg.type === "hello") {
+        runs.clear();
+        selected = null;
+        backend.textContent = msg.backend;
+        choice.value = msg.backend;
+        note.textContent = msg.grokOnPath
+          ? "grok is on PATH. fixture replays the committed capture and does not call a model. Live model calls are grok only."
+          : "grok is not on PATH. fixture replays the committed capture and does not call a model. Live model calls are grok only.";
+        flags.clear();
+        bounds.textContent = "";
+        renderFlags();
+        render();
+        return;
+      }
+      if (msg.type === "snapshot") {
+        for (const run of msg.runs || []) remember(run);
+        if (!selected && runs.size) selected = [...runs.keys()].at(-1);
+        render();
+        return;
+      }
+      if (msg.type === "run") {
+        remember(msg);
+        if (msg.status === "running") selected = msg.runId;
+        render();
+        return;
+      }
+      if (msg.type === "span") {
+        const run = runs.get(msg.runId);
+        if (!run) return;
+        run.spans = run.spans.filter((span) => span.spanId !== msg.span.spanId);
+        run.spans.push(msg.span);
+        render();
+        return;
+      }
+      if (msg.type === "output") {
+        const run = runs.get(msg.runId);
+        if (!run) return;
+        run.output += msg.text;
+        render();
+        return;
+      }
+      if (msg.type === "bounds") {
+        const run = runs.get(msg.runId);
+        if (!run) return;
+        run.bounds = { boundaryMs: msg.boundaryMs, spilled: msg.spilled };
+        render();
+        return;
+      }
+      if (msg.type === "degradation") {
+        for (const item of msg.items || []) {
+          flags.set(`${item.runId}|${item.provider}|${item.kind}|${item.classification}`, item);
+        }
+        renderFlags();
+      }
+    }
+
+    const degradeBox = document.querySelector("#degrade");
+    const bounds = document.querySelector("#bounds");
+    const flags = new Map();
+
+    function showBounds(item) {
+      if (!item || typeof item.boundaryMs !== "number" || typeof item.spilled !== "number") {
+        bounds.textContent = "";
+        return;
+      }
+      const when = new Date(item.boundaryMs).toISOString();
+      bounds.textContent = `Memory window boundary ${when}. ${item.spilled} spans spilled.`;
+    }
+
+    function safeLoopback(value) {
+      return typeof value === "string" && value.startsWith("http://127.0.0.1:3001/");
+    }
+
+    function safeDownload(value) {
+      return typeof value === "string" && /^\/runs\/[0-9a-f]{16}\/incidents\/[0-9a-f]{16}$/.test(value);
+    }
+
+    function renderFlags() {
+      clear(degradeBox);
+      for (const item of flags.values()) {
+        const row = document.createElement("p");
+        row.className = item.classification === "provider" ? "flag provider" : "flag local";
+        const label = document.createElement("strong");
+        label.textContent = item.classification === "provider" ? "Provider degradation" : "Likely local bug";
+        row.appendChild(label);
+        row.appendChild(document.createTextNode(` ${item.reason}`));
+        if (safeLoopback(item.link)) {
+          const link = document.createElement("a");
+          link.href = item.link;
+          link.textContent = "Grafana window";
+          row.appendChild(link);
+        }
+        if (safeDownload(item.download)) {
+          const file = document.createElement("a");
+          file.href = item.download;
+          file.textContent = "Download incident";
+          row.appendChild(file);
+        }
+        degradeBox.appendChild(row);
+      }
+    }
+
+    const source = new EventSource("/events");
+    source.onmessage = (event) => onMessage(event.data);
+
+    choice.addEventListener("change", () => {
+      backend.textContent = choice.value;
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      formError.textContent = "";
+      const prompt = document.querySelector("#prompt-input").value.trim();
+      const response = await fetch("/runs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt, backend: choice.value }),
+      });
+      const body = await response.json();
+      if (!response.ok) formError.textContent = body.error || "run rejected";
+    });
+  </script>
+</body>
+</html>

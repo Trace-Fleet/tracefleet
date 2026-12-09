@@ -1,3 +1,4 @@
+import { knownProviderFromModel } from "./degrade.js";
 import { publicAttributes } from "./identity.js";
 import { considerTime, enclose, openSpan } from "./spans.js";
 
@@ -30,11 +31,11 @@ function addUsage(bucket, attributes) {
   }
 }
 
-export function attachGrok(agent, records, ids) {
-  const ordered = [...records].sort((left, right) => (left.sequence ?? 0) - (right.sequence ?? 0));
+export function createGrokSession(agent, ids) {
   const llms = new Map();
   const tools = new Map();
   const usage = new Map();
+  const seen = new Set();
 
   function llmFor(record) {
     const promptId = record.promptId;
@@ -43,6 +44,7 @@ export function attachGrok(agent, records, ids) {
     const model = typeof record.attributes?.model === "string" && record.attributes.model
       ? record.attributes.model
       : "unknown";
+    const provider = knownProviderFromModel(model);
     span = openSpan({
       parent: agent,
       kind: "llm",
@@ -52,6 +54,7 @@ export function attachGrok(agent, records, ids) {
       attributes: {
         ...(promptId ? { "tracefleet.prompt.id": promptId } : {}),
         ...(record.sessionId ? { "tracefleet.session.id": record.sessionId } : {}),
+        ...(provider ? { "gen_ai.provider.name": provider } : {}),
       },
     });
     llms.set(promptId, span);
@@ -87,36 +90,64 @@ export function attachGrok(agent, records, ids) {
     return agent;
   }
 
-  for (const record of ordered) {
-    const span = place(record);
-    span.events.push({
-      name: record.eventName,
-      sequence: record.sequence,
-      timeUnixNano: record.timeUnixNano,
-      attributes: publicAttributes(record.attributes),
-    });
-    considerTime(span, record.timeUnixNano);
-    if (record.eventName === "grok_code.api_request") {
-      const bucket = usage.get(span) ?? { input_tokens: 0, output_tokens: 0, cost_usd_micros: 0 };
-      addUsage(bucket, record.attributes);
-      usage.set(span, bucket);
-    }
-  }
-
-  for (const [span, bucket] of usage) {
-    span.attributes["gen_ai.usage.input_tokens"] = bucket.input_tokens;
-    span.attributes["gen_ai.usage.output_tokens"] = bucket.output_tokens;
-    span.attributes.cost_usd_micros = bucket.cost_usd_micros;
-  }
-
-  for (const llm of llms.values()) {
-    const children = [...tools.values()].filter((tool) => tool.parentSpanId === llm.spanId);
-    enclose(llm, children);
-  }
-  enclose(agent, [...llms.values(), ...tools.values()]);
-
   return {
-    llmSpans: [...llms.values()],
-    toolSpans: [...tools.values()],
+    apply(record) {
+      const span = place(record);
+      span.events.push({
+        name: record.eventName,
+        sequence: record.sequence,
+        timeUnixNano: record.timeUnixNano,
+        attributes: publicAttributes(record.attributes),
+      });
+      considerTime(span, record.timeUnixNano);
+      if (record.eventName === "grok_code.api_request") {
+        const bucket = usage.get(span) ?? { input_tokens: 0, output_tokens: 0, cost_usd_micros: 0 };
+        addUsage(bucket, record.attributes);
+        usage.set(span, bucket);
+      }
+      const opened = [];
+      for (const candidate of [...llms.values(), ...tools.values()]) {
+        if (seen.has(candidate)) continue;
+        seen.add(candidate);
+        opened.push(candidate);
+      }
+      return { span, opened };
+    },
+    spanById(spanId) {
+      if (agent.spanId === spanId) return agent;
+      for (const span of llms.values()) {
+        if (span.spanId === spanId) return span;
+      }
+      for (const span of tools.values()) {
+        if (span.spanId === spanId) return span;
+      }
+      return null;
+    },
+    spans() {
+      return [agent, ...llms.values(), ...tools.values()];
+    },
+    finish() {
+      for (const [span, bucket] of usage) {
+        span.attributes["gen_ai.usage.input_tokens"] = bucket.input_tokens;
+        span.attributes["gen_ai.usage.output_tokens"] = bucket.output_tokens;
+        span.attributes.cost_usd_micros = bucket.cost_usd_micros;
+      }
+      for (const llm of llms.values()) {
+        const children = [...tools.values()].filter((tool) => tool.parentSpanId === llm.spanId);
+        enclose(llm, children);
+      }
+      enclose(agent, [...llms.values(), ...tools.values()]);
+      return {
+        llmSpans: [...llms.values()],
+        toolSpans: [...tools.values()],
+      };
+    },
   };
+}
+
+export function attachGrok(agent, records, ids) {
+  const ordered = [...records].sort((left, right) => (left.sequence ?? 0) - (right.sequence ?? 0));
+  const session = createGrokSession(agent, ids);
+  for (const record of ordered) session.apply(record);
+  return session.finish();
 }

@@ -110,6 +110,38 @@ node packages/otel-spine/demo/load-spans.mjs /path/to/dir
 
 In the dashboard Trace ID box, enter the trace id that `pnpm replay` printed.
 
+`node packages/otel-spine/demo/live-demo.mjs` is a one-shot `grok` capture. Stop Tempo first: that script binds 127.0.0.1:4318 itself.
+
+## Live demo
+
+`pnpm live` serves one HTML page on `127.0.0.1`. It prints `listening 127.0.0.1:<port>`. The first choice is port `8790`. If that port is taken, it binds another loopback port and prints that one.
+
+Open the printed URL. The page shows the active backend. `grok` is selected when the `grok` executable is on `PATH`. Otherwise the backend is `fixture`. The form can switch the backend for the next run.
+
+Type a prompt and press Run. The page opens a chief-of-staff span, hands the worker a W3C `traceparent`, and shows the span tree and the worker output as the run proceeds. Each Run is its own trace. The tree matches `pnpm replay`:
+
+`invoke_agent chief-of-staff` > `subagent worker` > `invoke_agent worker` > `chat` > `execute_tool`
+
+`fixture` replays `packages/otel-spine/test/fixtures/grok-1.0.100` and does not call a model. Event gaps follow that capture's timestamps (a single gap is capped at 10 seconds). `grok` spawns the CLI headless, the same way `live-demo.mjs` does, and streams its stdout. The log receiver binds `127.0.0.1` and `TRACEFLEET_LOG_PORT`, or an ephemeral port when that variable is unset. It does not use `4318`, so Tempo can stay up.
+
+```sh
+pnpm live
+TRACEFLEET_LIVE_BACKEND=fixture pnpm live
+TRACEFLEET_OTLP_ENDPOINT=http://127.0.0.1:4318/v1/traces pnpm live
+```
+
+`TRACEFLEET_OTLP_ENDPOINT` must be a loopback `http` or `https` URL. Finished spans are written to `spans.jsonl` (mode `0600`) under the tracefleet state directory and posted to that URL. The page shows the trace id and `http://127.0.0.1:3001/d/tracefleet-replay?var-traceId=<id>`.
+
+Ctrl-C or SIGTERM cancels the worker process, ends spans that are still open with error status, and flushes the JSONL file. A span that already has status `ok` or `error` keeps that status. One run is active at a time. The fixture transcript is event names and tool results; the capture does not include assistant text. Grok's JSON stdout may arrive in one write at the end of the CLI process. Span rows still follow the OTLP log requests.
+
+Closed spans stay in memory for `TRACEFLEET_LIVE_MEM_WINDOW_MS` milliseconds. The default is `28800000` (8 hours). A span that ended `8h - 1ms` ago stays. A span that ended `8h + 1ms` ago leaves memory. Open spans stay. A chat or tool span that has left memory stays in the grok session until the run finishes, so a later record with the same prompt or tool id updates that span and its parents. The page receives that update. Repeating the memory pass does not append the same row again. The clock is the server clock. Each span is appended to that run's `spans.jsonl` when it ends. Open spans are appended when a closed span leaves memory and again on shutdown. `finish()` rewrites the file to one row per span id. A process killed after a span has ended still has that span in the file. `GET /runs/<id>/spans?from=&to=&limit=&offset=` reads the file, keeps the latest row for each span id, and returns a page filtered by end time in milliseconds. When a span leaves memory, the page sets the boundary line for the selected run with `textContent` to the boundary time and the spilled count.
+
+The page also watches chat spans for provider degradation. That watch, the Grafana window link, and the incident file are in this build. They are not part of the live demo path. A burst of upstream errors (HTTP 429 or 5xx, a connection reset, or an error status), repeated timeouts, or a chat span with no progress raises a banner. The banner names the provider, the reason, and the window. One failure, a tool error, or a 4xx other than 429 is marked as a likely local bug. The same pattern on several calls or runs is marked as likely provider degradation. The provider key is `gen_ai.provider.name`, then `gen_ai.system`, then a known model name. Known names are anthropic/claude, openai/codex, xai/grok, and google/gemini. Any other name is kept as its own provider. The live backends are grok and the fixture. Claude, Codex, and Gemini are classified when those attributes are present. They are not separate live backends.
+
+Thresholds are `TRACEFLEET_DEGRADE_WINDOW_MS` (60000), `TRACEFLEET_DEGRADE_ERROR_BURST` (3), `TRACEFLEET_DEGRADE_TIMEOUT_MIN` (2), and `TRACEFLEET_DEGRADE_STALL_MS` (15000). `TRACEFLEET_DEGRADE` on a fixture run injects `timeout`, `error_burst`, `stall`, or `local` without calling a model.
+
+A finding records the span event `tracefleet.provider.degraded` on the chat span and the chief-of-staff span. Attributes are `tracefleet.degradation.provider`, `.kind` (`timeout`, `error_burst`, or `stall`), `.classification` (`provider` or `local`), `.count`, `.window_ms`, and `.link`. The link opens `http://127.0.0.1:3001/d/tracefleet-replay` with `var-traceId` and `from`/`to` padded by `TRACEFLEET_DEGRADE_LINK_PAD_MS` (5000) around the flagged window. That dashboard has no span-id variable, so the span ids are not in the URL. The same incident is written to `incidents/<id>.json` (mode `0600`) under the run directory in the tracefleet state dir. The page can download that file from the loopback server. The route accepts only the run id and incident id for this process. Grafana stays on `127.0.0.1`, and there is no hosted share service.
+
 ## Sentry
 
 `@tracefleet/telemetry` calls `Sentry.init` when `SENTRY_DSN` is set. Copy [`.env.example`](.env.example) to `.env` and set the DSN. `.env` is gitignored. With no DSN, Sentry stays disabled.
@@ -135,7 +167,7 @@ Roadmap and status are tracked on the [Tracefleet project board](https://github.
 
 ## Security
 
-See [SECURITY.md](SECURITY.md). `pnpm replay` does not open a listen socket. Do not commit secrets or identity attributes.
+See [SECURITY.md](SECURITY.md). `pnpm replay` does not open a listen socket. `pnpm live` listens on `127.0.0.1` only. OTLP export stays off unless you set an endpoint. Do not commit secrets or identity attributes.
 
 ## License
 
