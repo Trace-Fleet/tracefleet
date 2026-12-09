@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { repoRoot } from "../demo/paths.mjs";
@@ -108,6 +108,10 @@ test("user units bind loopback, restart on failure, and stop tempo on SIGTERM", 
   assert.match(grafanaStart, /^\/usr\/bin\/grafana server /);
   assert.match(grafanaStart, /--homepath \/usr\/share\/grafana/);
   assert.match(grafanaStart, /--config %h\/code\/tracefleet\/ops\/observability\/grafana\/grafana\.ini$/);
+  const grafanaPre = values(grafana, "Service", "ExecStartPre");
+  assert.equal(grafanaPre.length, 2);
+  assert.match(grafanaPre[0], /^\/bin\/mkdir -p %S\/tracefleet\/grafana\//);
+  assert.equal(grafanaPre[1], "%h/code/tracefleet/ops/bin/tracefleet-observability ensure-plugin");
   assert.equal(grafanaStart.includes("3000"), false);
   const grafanaEnv = values(grafana, "Service", "Environment");
   assert.ok(grafanaEnv.includes("TRACEFLEET_STATE=%S/tracefleet"));
@@ -223,6 +227,20 @@ test("install script links units and does not enable them", () => {
   assert.match(usage.stderr, /usage: install-observability-units/);
   const unknown = runInstall(["--start"], dir);
   assert.equal(unknown.status, 2);
+});
+
+test("uninstall leaves trace data in the state directory", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tracefleet-units-state-"));
+  const trace = join(dir, "home/.local/state/tracefleet/tempo/blocks/keep.bin");
+  const plugin = join(dir, "home/.local/state/tracefleet/grafana/plugins/tempo/plugin.json");
+  mkdirSync(dirname(trace), { recursive: true });
+  mkdirSync(dirname(plugin), { recursive: true });
+  writeFileSync(trace, "trace");
+  writeFileSync(plugin, "{\"id\":\"tempo\"}\n");
+  const removed = runInstall(["--uninstall"], dir);
+  assert.equal(removed.status, 0, removed.stderr);
+  assert.equal(readFileSync(trace, "utf8"), "trace");
+  assert.equal(readFileSync(plugin, "utf8"), "{\"id\":\"tempo\"}\n");
 });
 
 test("uninstall removes links when systemctl disable fails", () => {

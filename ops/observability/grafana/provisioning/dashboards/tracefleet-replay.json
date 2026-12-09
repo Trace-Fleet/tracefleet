@@ -7,7 +7,7 @@
   "version": 1,
   "editable": true,
   "tags": ["tracefleet", "replay"],
-  "time": { "from": "2026-12-06T00:00:00.000Z", "to": "2026-12-08T00:00:00.000Z" },
+  "time": { "from": "now-6h", "to": "now" },
   "templating": {
     "list": [
       {
@@ -38,7 +38,7 @@
       "gridPos": { "h": 8, "w": 24, "x": 0, "y": 0 },
       "options": {
         "mode": "markdown",
-        "content": "Real headless grok run from 2026-12-06, America/New_York.\n\n```\ntrace=c00182b3d004fe45633de82a97d9b21e\ninvoke_agent chief-of-staff   +0ms    dur=8148ms\n  subagent worker             +0ms    dur=8148ms\n    invoke_agent worker       +0ms    dur=8148ms  events=3\n      chat grok-4.7           +769ms  dur=4850ms  events=5\n        execute_tool run_terminal_command  +3869ms  dur=28ms  events=2\n```\n\nStart Grafana and Tempo with `ops/bin/tracefleet-observability up`. This panel loads that trace id from Tempo at http://127.0.0.1:3200."
+        "content": "Real headless grok run from 2026-12-06, America/New_York.\n\n```\ntrace=c00182b3d004fe45633de82a97d9b21e\ninvoke_agent chief-of-staff   +0ms    dur=8148ms\n  subagent worker             +0ms    dur=8148ms\n    invoke_agent worker       +0ms    dur=8148ms  events=3\n      chat grok-4.7           +769ms  dur=4850ms  events=5\n        execute_tool run_terminal_command  +3869ms  dur=28ms  events=2\n```\n\nStart Grafana and Tempo with `ops/bin/tracefleet-observability up`. The trace panel queries Tempo at http://127.0.0.1:3200 by trace id. Its time range is the last 6 hours, so paste the id from the run you just made."
       }
     },
     {
@@ -51,7 +51,7 @@
         {
           "refId": "A",
           "datasource": { "type": "tempo", "uid": "tempo" },
-          "queryType": "traceql",
+          "queryType": "traceId",
           "query": "${traceId}",
           "limit": 20
         }
