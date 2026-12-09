@@ -1,0 +1,7 @@
+[Unit]
+Description=Tracefleet loopback Tempo, Grafana, and live demo
+Wants=tracefleet-tempo.service tracefleet-grafana.service tracefleet-live.service
+After=tracefleet-tempo.service tracefleet-grafana.service tracefleet-live.service
+
+[Install]
+WantedBy=default.target

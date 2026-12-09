@@ -29,7 +29,7 @@ pnpm replay
 
 The command prints the span chain, that trace id, the tree, and `jsonl=<path>`. The file is mode `0600`, at `tracefleet-replay-*/spans.jsonl` under the system temp directory.
 
-OTLP export stays off unless `TRACEFLEET_OTLP_ENDPOINT` is an `http` or `https` URL. For loopback Tempo, use `http://127.0.0.1:4318/v1/traces`. A URL whose path is `/` is posted to `/v1/traces`.
+OTLP export stays off unless `TRACEFLEET_OTLP_ENDPOINT` is an `http` or `https` URL. For loopback Tempo, use `http://127.0.0.1:4319/v1/traces`. A URL whose path is `/` is posted to `/v1/traces`.
 
 ### Tests
 
@@ -98,17 +98,76 @@ Grafana listens on http://127.0.0.1:3001 with anonymous access and the Viewer ro
 http://127.0.0.1:3001/d/tracefleet-replay/tracefleet-replay
 ```
 
-Tempo HTTP is http://127.0.0.1:3200. gRPC is 127.0.0.1:9095. OTLP HTTP is 127.0.0.1:4318.
+Tempo HTTP is http://127.0.0.1:3200. gRPC is 127.0.0.1:9095. OTLP HTTP is 127.0.0.1:4319. Port 4318 stays unused.
 
 [`ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json`](ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json) sets the Trace ID box to `c00182b3d004fe45633de82a97d9b21e`. Its text panel records that run: five spans, root duration 8148ms, from a headless grok run on 2026-12-06. Tempo stays empty until a client posts spans. This repository does not include that run's `spans.jsonl`.
 
-Post the directory `pnpm replay` wrote. The argument is the directory that contains `spans.jsonl`. The default endpoint is `http://127.0.0.1:4318`:
+Post the directory `pnpm replay` wrote. The argument is the directory that contains `spans.jsonl`. The default endpoint is `http://127.0.0.1:4319`:
 
 ```sh
 node packages/otel-spine/demo/load-spans.mjs /path/to/dir
 ```
 
 In the dashboard Trace ID box, enter the trace id that `pnpm replay` printed.
+
+### User services on a systemd machine
+
+The units under [`ops/systemd/`](ops/systemd/) are user units. They expect this checkout at `~/code/tracefleet`, the same path as [`ops/systemd/noodle-tracefleet.service`](ops/systemd/noodle-tracefleet.service). State goes to `%S/tracefleet` (`$XDG_STATE_HOME/tracefleet`, or `~/.local/state/tracefleet`). They listen on loopback only.
+
+| Unit | Process |
+| --- | --- |
+| `tracefleet-tempo.service` | `/usr/bin/tempo` with `ops/observability/tempo/tempo.yaml` and `-config.expand-env=true`. SIGTERM, then up to 330s before SIGKILL. That covers Tempo's 5m live-store flush cap plus the 30s server shutdown. |
+| `tracefleet-grafana.service` | `grafana server --homepath /usr/share/grafana` with `ops/observability/grafana/grafana.ini` on `127.0.0.1:3001`. |
+| `tracefleet-live.service` | `mise exec -- pnpm live` from the repo, `TRACEFLEET_OTLP_ENDPOINT=http://127.0.0.1:4319/v1/traces`, listen `127.0.0.1:8790`. Starts after Tempo. SIGTERM goes to the whole cgroup so the Node process can flush. The server is `packages/otel-spine/demo/live.mjs`. |
+| `tracefleet-observability.target` | Starts the three units. Stopping the target stops them. |
+
+`pnpm live` arrives with [pull request #10](https://github.com/Trace-Fleet/tracefleet/pull/10). Enable `tracefleet-live.service` only on a checkout that already has `packages/otel-spine/demo/live.mjs`.
+
+[`ops/bin/install-observability-units`](ops/bin/install-observability-units) links the four files into `~/.config/systemd/user` and runs `systemctl --user daemon-reload`. With no flag it stops there and prints the enable command. `--enable` enables them. `--now` enables and starts them. `--uninstall` disables, stops, and removes the links. A second run of any of those ends in the same state.
+
+The system units `tempo.service` and `grafana.service` stay disabled. These user units leave `noodle-tracefleet.service` as it is. `systemctl --user stop noodle-tracefleet.service` still drains noodle, and port 3000 stays noodle's.
+
+On the il00k checkout at `~/code/tracefleet`, after `grafana` and `tempo` are installed from Arch and this repo is current:
+
+```sh
+ops/bin/install-observability-units
+systemctl --user enable --now tracefleet-tempo.service tracefleet-grafana.service
+curl -fsS http://127.0.0.1:3001/api/health
+curl -fsS http://127.0.0.1:3200/ready
+```
+
+After pull request #10 is in that checkout:
+
+```sh
+systemctl --user enable --now tracefleet-live.service tracefleet-observability.target
+curl -fsS http://127.0.0.1:8790/
+body=$(curl -fsS -X POST http://127.0.0.1:8790/runs \
+  -H 'content-type: application/json' \
+  -d '{"prompt":"reply with exactly: done","backend":"fixture"}')
+id=$(printf '%s\n' "$body" | jq -r .traceId)
+```
+
+Wait until that fixture run finishes (the page at `http://127.0.0.1:8790/` shows the same chain as `pnpm replay`), then count spans:
+
+```sh
+curl -fsS -H 'Accept: application/json' "http://127.0.0.1:3200/api/traces/${id}" \
+  | jq '[
+      (.batches // .resourceSpans // .trace.batches // .trace.resourceSpans // [])[]
+      | (.scopeSpans // .instrumentationLibrarySpans // [])[]
+      | (.spans // [])[]
+    ] | length'
+```
+
+A finished fixture run has 5 spans. Query again if the first response is empty; the live store is queried with the rest of the trace.
+
+Stop and roll back with:
+
+```sh
+systemctl --user stop tracefleet-observability.target
+ops/bin/install-observability-units --uninstall
+```
+
+Uninstall leaves files under `${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet`. Remove `tempo/` and `grafana/` there to drop this stack's data. Leave `runs/` in place.
 
 ## Sentry
 
@@ -120,7 +179,9 @@ In the dashboard Trace ID box, enter the trace id that `pnpm replay` printed.
 | --- | --- |
 | `packages/otel-spine` | Replay spine. No npm runtime dependencies. |
 | `packages/telemetry` | Sentry init. Depends on `@sentry/node`. |
-| `ops/bin/tracefleet-observability` | Starts and stops loopback Grafana and Tempo. |
+| `ops/bin/tracefleet-observability` | Starts and stops loopback Grafana and Tempo in the foreground or background. |
+| `ops/bin/install-observability-units` | Links the user units into `~/.config/systemd/user`. Does not enable them. |
+| `ops/systemd/` | User units for Tempo, Grafana, the live demo, and noodle. |
 | `ops/observability` | Grafana and Tempo configs. The binaries are not in this repository. |
 
 ## Evidence

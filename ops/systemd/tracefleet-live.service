@@ -1,0 +1,23 @@
+[Unit]
+Description=Tracefleet live demo on 127.0.0.1:8790
+After=tracefleet-tempo.service
+Wants=tracefleet-tempo.service
+PartOf=tracefleet-observability.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/tracefleet
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
+Environment=TRACEFLEET_OTLP_ENDPOINT=http://127.0.0.1:4319/v1/traces
+Environment=TRACEFLEET_LIVE_PORT=8790
+ExecStart=mise exec -- pnpm live
+KillMode=control-group
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

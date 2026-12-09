@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createExporter } from "../src/index.js";
 import { assertLoopback, assertOutsideRepo, tracefleetStateDir } from "./paths.mjs";
 
-export async function loadSpans(dir, endpoint = "http://127.0.0.1:4318", env = process.env) {
+export async function loadSpans(dir, endpoint = "http://127.0.0.1:4319", env = process.env) {
   assertLoopback(endpoint);
   const outDir = assertOutsideRepo(join(tracefleetStateDir(env), "load-spans"));
   const text = readFileSync(join(dir, "spans.jsonl"), "utf8").trim();
@@ -41,7 +41,7 @@ async function main() {
     console.error("usage: load-spans.mjs <dir> [otlp-endpoint]");
     process.exit(1);
   }
-  await loadSpans(resolve(dir), process.argv[3] || "http://127.0.0.1:4318");
+  await loadSpans(resolve(dir), process.argv[3] || "http://127.0.0.1:4319");
 }
 
 if (isDirectRun()) {

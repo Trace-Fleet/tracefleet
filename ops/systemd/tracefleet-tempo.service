@@ -1,0 +1,20 @@
+[Unit]
+Description=Tracefleet Tempo on 127.0.0.1
+PartOf=tracefleet-observability.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/tracefleet
+Environment=TRACEFLEET_STATE=%S/tracefleet
+ExecStartPre=/bin/mkdir -p %S/tracefleet/tempo/live-store/shutdown-marker %S/tracefleet/tempo/live-store/traces %S/tracefleet/tempo/scheduler %S/tracefleet/tempo/block-builder %S/tracefleet/tempo/wal %S/tracefleet/tempo/blocks
+ExecStart=/usr/bin/tempo -config.file=%h/code/tracefleet/ops/observability/tempo/tempo.yaml -config.expand-env=true
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=330
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

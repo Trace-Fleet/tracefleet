@@ -32,6 +32,11 @@ const watched = [
   "ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json",
   "ops/observability/tempo/tempo.yaml",
   "ops/bin/tracefleet-observability",
+  "ops/bin/install-observability-units",
+  "ops/systemd/tracefleet-tempo.service",
+  "ops/systemd/tracefleet-grafana.service",
+  "ops/systemd/tracefleet-live.service",
+  "ops/systemd/tracefleet-observability.target",
   "packages/otel-spine/demo/live-demo.mjs",
   "packages/otel-spine/demo/load-spans.mjs",
   "packages/otel-spine/demo/paths.mjs",
@@ -271,7 +276,7 @@ test("grafana and tempo configs parse and bind loopback", () => {
   assert.equal(tempo.server.http_listen_port, 3200);
   assert.equal(tempo.server.grpc_listen_address, "127.0.0.1");
   assert.equal(tempo.server.grpc_listen_port, 9095);
-  assert.equal(tempo.distributor.receivers.otlp.protocols.http.endpoint, "127.0.0.1:4318");
+  assert.equal(tempo.distributor.receivers.otlp.protocols.http.endpoint, "127.0.0.1:4319");
   for (const path of [
     tempo.live_store.shutdown_marker_dir,
     tempo.live_store.wal.path,
