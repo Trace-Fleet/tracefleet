@@ -21,4 +21,4 @@ alias-sync diff [--master <file>] [--live <file>]
 
 ## Proof
 
-From the repo root, `.agents/skills/verify-alias-sync/scripts/prove.sh` drives the CLI, checks `diff` against the live shell, and checksums common rc files before and after to prove they were not written.
+From the repo root, `.agents/skills/verify-alias-sync/scripts/prove.sh` drives the CLI against temp-dir files (in sync, one changed alias, and a missing `--live` file), records the live shell diff without requiring this machine to match `aliases.master`, and checksums common rc files before and after to prove they were not written.
