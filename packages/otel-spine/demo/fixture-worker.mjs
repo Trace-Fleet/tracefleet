@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defaultFixtureDir, loadFixture } from "../src/replay.js";
+import { defaultFixtureDir, loadFixture, rebaseRecordTimes } from "../src/replay.js";
 
 const MAX_GAP_MS = 10000;
 
@@ -52,12 +52,14 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export async function replayFixture(env = process.env) {
+export async function replayFixture(env = process.env, now = () => Date.now()) {
   const records = loadFixture(defaultFixtureDir()).sort((left, right) => (left.sequence ?? 0) - (right.sequence ?? 0));
   const waits = gaps(records, gapOverride(env));
-  for (let i = 0; i < records.length; i += 1) {
+  const origin = (BigInt(now()) * 1000000n).toString();
+  const shifted = rebaseRecordTimes(records, origin);
+  for (let i = 0; i < shifted.length; i += 1) {
     if (waits[i] > 0) await sleep(waits[i]);
-    await writeLine(`${JSON.stringify(records[i])}\n`);
+    await writeLine(`${JSON.stringify(shifted[i])}\n`);
   }
 }
 

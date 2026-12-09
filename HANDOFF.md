@@ -58,6 +58,9 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 - The spine uses a nested span hierarchy (agent, llm, tool, skill, subagent), W3C Trace Context propagation, fan-out to a local JSONL file and an optional OTLP endpoint, and GenAI semantic-convention attributes plus delegation attributes.
 - Consume Grok Build's native external OTEL stream where possible (avoid re-instrumenting).
 - Decision Replay dashboard (Grafana): click a chief-of-staff span, see the full delegation tree.
+- Grafana 13 does not bundle the Tempo datasource. `preinstall_disabled` stays true. `ops/bin/tracefleet-observability ensure-plugin` installs catalog plugin `tempo` at the version in `ops/observability/grafana/tempo-plugin.version` (13.5.1) into the state plugins directory when that version is absent. `tracefleet-grafana.service` runs it before `grafana server`. `--uninstall` does not delete state.
+- The replay dashboard's traces panel uses `queryType` `traceId` and a time range of `now-6h` to `now`. `tracefleet-observability verify <trace-id>` posts that stored target to Grafana `/api/ds/query`.
+- `pnpm replay` and the live fixture backend shift captured event times onto the run clock. Relative offsets and parent links stay as recorded.
 - Kill-switch scripts (fleet-stop / fleet-start) bound to Hyprland hotkeys.
 
 ## 15-Day PoC Path

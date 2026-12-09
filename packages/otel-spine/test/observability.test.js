@@ -2,13 +2,14 @@ import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import * as live from "../demo/live-demo.mjs";
 import * as load from "../demo/load-spans.mjs";
 import { assertOutsideRepo, repoRoot, tracefleetStateDir } from "../demo/paths.mjs";
+import { panelQueryBody, queryPanel } from "../../../ops/observability/grafana/panel-query.mjs";
 import {
   createExporter,
   decodeExportLogs,
@@ -24,6 +25,8 @@ const tempoYaml = join(repoRoot, "ops/observability/tempo/tempo.yaml");
 const datasourceYaml = join(repoRoot, "ops/observability/grafana/provisioning/datasources/tempo.yaml");
 const dashboardsYaml = join(repoRoot, "ops/observability/grafana/provisioning/dashboards/dashboards.yaml");
 const dashboardJson = join(repoRoot, "ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json");
+const pluginVersionFile = join(repoRoot, "ops/observability/grafana/tempo-plugin.version");
+const pluginVersion = readFileSync(pluginVersionFile, "utf8").trim();
 
 const watched = [
   "ops/observability/grafana/grafana.ini",
@@ -31,6 +34,8 @@ const watched = [
   "ops/observability/grafana/provisioning/dashboards/dashboards.yaml",
   "ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json",
   "ops/observability/tempo/tempo.yaml",
+  "ops/observability/grafana/tempo-plugin.version",
+  "ops/observability/grafana/panel-query.mjs",
   "ops/bin/tracefleet-observability",
   "ops/bin/install-observability-units",
   "ops/systemd/tracefleet-tempo.service",
@@ -187,6 +192,7 @@ function fakeBin() {
     'mkdir -p "$TRACEFLEET_STATE/captured"',
     'base=$(basename "$0")',
     'printf "%s\\n" "$PWD" > "$TRACEFLEET_STATE/captured/$base.pwd"',
+    'printf "%s\\n" "$*" >> "$TRACEFLEET_STATE/captured/$base.calls"',
     'printf "%s\\n" "$*" > "$TRACEFLEET_STATE/captured/$base.argv"',
     'printf "%s\\n" "$TRACEFLEET_STATE" > "$TRACEFLEET_STATE/captured/$base.state"',
     'printf "%s\\n" "$TRACEFLEET_DASHBOARDS" > "$TRACEFLEET_STATE/captured/$base.dashboards"',
@@ -196,6 +202,21 @@ function fakeBin() {
     "fi",
     "n=$((n + 1))",
     'printf "%s\\n" "$n" > "$TRACEFLEET_STATE/captured/$base.count"',
+    'if [ "$1" = "cli" ]; then',
+    "  dir=",
+    "  prev=",
+    "  ver=",
+    '  for arg in "$@"; do',
+    '    if [ "$prev" = "--pluginsDir" ]; then dir=$arg; fi',
+    "    prev=$arg",
+    "    ver=$arg",
+    "  done",
+    '  if [ -n "$dir" ] && [ "${TRACEFLEET_FAKE_PLUGIN:-}" != "skip" ]; then',
+    '    mkdir -p "$dir/tempo"',
+    '    printf \'{"type":"datasource","id":"tempo","info":{"version":"%s"}}\\n\' "$ver" > "$dir/tempo/plugin.json"',
+    "  fi",
+    "  exit 0",
+    "fi",
     "exec sleep 120",
     "",
   ].join("\n");
@@ -264,6 +285,7 @@ test("grafana and tempo configs parse and bind loopback", () => {
   assert.equal(ini.server.root_url, "http://127.0.0.1:3001/");
   assert.equal(ini["auth.anonymous"].enabled, true);
   assert.equal(ini["auth.anonymous"].org_role, "Viewer");
+  assert.equal(pluginVersion, "13.5.1");
   assert.equal(ini.plugins.preinstall_disabled, true);
   assert.equal(ini.plugins.plugin_admin_enabled, false);
   assert.equal(ini.paths.data, "$__env{TRACEFLEET_STATE}/grafana/data");
@@ -296,13 +318,16 @@ test("grafana and tempo configs parse and bind loopback", () => {
   assert.equal(provider.providers[0].folder, "Tracefleet");
 
   assert.equal(dashboard.uid, "tracefleet-replay");
+  assert.equal(dashboard.panels[1].id, 2);
+  assert.equal(dashboard.panels[1].type, "traces");
   assert.equal(dashboard.panels[1].datasource.uid, "tempo");
   assert.equal(dashboard.panels[1].datasource.type, "tempo");
   assert.equal(dashboard.panels[1].targets[0].datasource.uid, "tempo");
+  assert.equal(dashboard.panels[1].targets[0].queryType, "traceId");
   assert.equal(dashboard.panels[1].targets[0].query, "${traceId}");
   assert.equal(dashboard.templating.list[0].current.value, "c00182b3d004fe45633de82a97d9b21e");
-  assert.equal(dashboard.time.from, "2026-12-06T00:00:00.000Z");
-  assert.equal(dashboard.time.to, "2026-12-08T00:00:00.000Z");
+  assert.equal(dashboard.time.from, "now-6h");
+  assert.equal(dashboard.time.to, "now");
   assert.match(dashboard.panels[0].options.content, /tracefleet-observability up/);
   assert.match(dashboard.panels[0].options.content, /127\.0\.0\.1:3200/);
   assert.doesNotMatch(dashboard.panels[0].options.content, /pending\/tempo\.yaml/);
@@ -475,10 +500,20 @@ test("up backgrounds grafana and tempo with the repo configs", { timeout: 15000 
     assert.equal(readFileSync(join(state, "captured/tempo.pwd"), "utf8").trim(), join(state, "tempo"));
     assert.equal(readFileSync(join(state, "captured/tempo.state"), "utf8").trim(), state);
     assert.match(readFileSync(join(state, "captured/grafana.dashboards"), "utf8").trim(), /ops\/observability\/grafana\/provisioning\/dashboards$/);
+    const calls = readFileSync(join(state, "captured/grafana.calls"), "utf8").trim().split("\n");
+    assert.equal(calls.filter((line) => line.startsWith("cli ")).length, 1);
+    assert.match(calls[0], new RegExp(`plugins install tempo ${pluginVersion}$`));
+    assert.equal(calls[0].includes(`--pluginsDir ${join(state, "grafana/plugins")}`), true);
+    const installed = JSON.parse(readFileSync(join(state, "grafana/plugins/tempo/plugin.json"), "utf8"));
+    assert.equal(installed.id, "tempo");
+    assert.equal(installed.type, "datasource");
+    assert.equal(installed.info.version, pluginVersion);
     const again = spawnSync(script, ["up"], { encoding: "utf8", env });
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stdout, /already running/);
     assert.equal(readFileSync(join(state, "captured/tempo.count"), "utf8").trim(), "1");
+    const callsAfter = readFileSync(join(state, "captured/grafana.calls"), "utf8").trim().split("\n");
+    assert.equal(callsAfter.filter((line) => line.startsWith("cli ")).length, 1);
     const pid = readFileSync(join(state, "run/tempo.pid"), "utf8").trim().split(/\s+/)[0];
     assert.equal(spawnSync("kill", ["-0", pid]).status, 0);
     const down = spawnSync(script, ["down"], { encoding: "utf8", env });
@@ -678,6 +713,156 @@ test("down does not signal a reused pid", () => {
     assert.equal(spawnSync("kill", ["-0", pid]).status, 0);
   } finally {
     if (sleeper.exitCode === null) sleeper.kill("SIGTERM");
+  }
+});
+
+function listen(handler) {
+  const server = createServer(handler);
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
+function close(server) {
+  if (typeof server.closeAllConnections === "function") server.closeAllConnections();
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+function spawnScript(args, env) {
+  return new Promise((resolve) => {
+    const child = spawn(script, args, { env });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+test("ensure-plugin is a no-op when the pinned tempo plugin is present and fails when it stays missing", () => {
+  const present = mkdtempSync(join(tmpdir(), "tracefleet-plugin-present-"));
+  const presentEnv = stageFakes({ TRACEFLEET_STATE_DIR: present }).env;
+  const pluginDir = join(present, "grafana/plugins/tempo");
+  mkdirSync(pluginDir, { recursive: true });
+  writeFileSync(join(pluginDir, "plugin.json"), `${JSON.stringify({
+    type: "datasource",
+    name: "Tempo",
+    id: "tempo",
+    info: { version: pluginVersion },
+  }, null, 2)}\n`);
+  const skipped = spawnSync(script, ["ensure-plugin"], { encoding: "utf8", env: presentEnv });
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.equal(existsSync(join(present, "captured/grafana.calls")), false);
+
+  const missing = mkdtempSync(join(tmpdir(), "tracefleet-plugin-missing-"));
+  const missingEnv = stageFakes({ TRACEFLEET_STATE_DIR: missing, TRACEFLEET_FAKE_PLUGIN: "skip" }).env;
+  const failed = spawnSync(script, ["ensure-plugin"], { encoding: "utf8", env: missingEnv });
+  assert.notEqual(failed.status, 0, failed.stdout);
+  assert.match(failed.stderr, new RegExp(`tempo plugin ${pluginVersion} is not installed`));
+  assert.equal(existsSync(join(missing, "grafana/plugins/tempo/plugin.json")), false);
+  const attempted = readFileSync(join(missing, "captured/grafana.calls"), "utf8");
+  assert.match(attempted, new RegExp(`plugins install tempo ${pluginVersion}`));
+});
+
+test("verify posts the stored dashboard target and fails when the tempo plugin is missing", async () => {
+  const dashboard = JSON.parse(readFileSync(dashboardJson, "utf8"));
+  const traceId = "c127538b14ad51a62ee9b36b8e282d22";
+  const now = Date.parse("2026-12-09T21:00:00.000Z");
+  const built = panelQueryBody(dashboard, traceId, now);
+  assert.equal(built.queries[0].queryType, dashboard.panels[1].targets[0].queryType);
+  assert.equal(built.queries[0].queryType, "traceId");
+  assert.equal(built.queries[0].query, traceId);
+  assert.equal(built.queries[0].datasource.uid, "tempo");
+  assert.equal(built.queries[0].limit, dashboard.panels[1].targets[0].limit);
+  assert.equal(built.from, String(now - 6 * 60 * 60 * 1000));
+  assert.equal(built.to, String(now));
+
+  let seen = null;
+  const server = await listen((req, res) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      seen = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const missing = seen?.queries?.[0]?.queryType !== "traceId";
+      const status = missing ? 400 : 500;
+      const error = missing
+        ? "invalid TraceQL query: unexpected IDENTIFIER"
+        : "Unable to find datasource plugin";
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ results: { A: { status, error } } }));
+    });
+  });
+  try {
+    const address = server.address();
+    const result = await spawnScript(["verify", traceId], {
+      PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+      HOME: mkdtempSync(join(tmpdir(), "tracefleet-verify-")),
+      TRACEFLEET_GRAFANA_URL: `http://127.0.0.1:${address.port}`,
+    });
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr, /Unable to find datasource plugin/);
+    assert.equal(seen.queries[0].queryType, "traceId");
+    assert.equal(seen.queries[0].query, traceId);
+    assert.equal(seen.queries[0].datasource.uid, "tempo");
+    assert.deepEqual(Object.keys(seen.queries[0]).sort(), Object.keys(dashboard.panels[1].targets[0]).sort());
+  } finally {
+    await close(server);
+  }
+});
+
+test("verify accepts spans from the stored target and a traceql target fails", async () => {
+  const dashboard = JSON.parse(readFileSync(dashboardJson, "utf8"));
+  const traceId = "c127538b14ad51a62ee9b36b8e282d22";
+  const rows = Array.from({ length: 5 }, () => traceId);
+  const server = await listen((req, res) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (body.queries[0].queryType !== "traceId") {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({
+          results: { A: { status: 400, error: "invalid TraceQL query: unexpected IDENTIFIER" } },
+        }));
+        return;
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({
+        results: {
+          A: {
+            status: 200,
+            frames: [{ data: { values: [rows, rows] } }],
+          },
+        },
+      }));
+    });
+  });
+  try {
+    const address = server.address();
+    const grafanaUrl = `http://127.0.0.1:${address.port}`;
+    const ok = await queryPanel({ grafanaUrl, dashboard, traceId });
+    assert.equal(ok.count, 5);
+    const broken = structuredClone(dashboard);
+    broken.panels[1].targets[0].queryType = "traceql";
+    await assert.rejects(
+      () => queryPanel({ grafanaUrl, dashboard: broken, traceId }),
+      /invalid TraceQL query/,
+    );
+    const result = await spawnScript(["verify", traceId], {
+      PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+      HOME: mkdtempSync(join(tmpdir(), "tracefleet-verify-ok-")),
+      TRACEFLEET_GRAFANA_URL: grafanaUrl,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /spans=5/);
+  } finally {
+    await close(server);
   }
 });
 

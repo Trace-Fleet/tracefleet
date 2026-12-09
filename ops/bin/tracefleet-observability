@@ -10,12 +10,18 @@ dashboards=$provisioning/dashboards
 homepath=${GRAFANA_HOMEPATH:-/usr/share/grafana}
 
 usage() {
-  printf 'usage: tracefleet-observability up [--foreground] | down\n' >&2
+  printf 'usage: tracefleet-observability up [--foreground] | down | ensure-plugin | verify <trace-id>\n' >&2
   exit 2
 }
 
 resolve_state() {
-  raw=${TRACEFLEET_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet}
+  if [ -n "${TRACEFLEET_STATE_DIR:-}" ]; then
+    raw=$TRACEFLEET_STATE_DIR
+  elif [ -n "${TRACEFLEET_STATE:-}" ]; then
+    raw=$TRACEFLEET_STATE
+  else
+    raw=${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet
+  fi
   mkdir -p "$raw"
   CDPATH='' cd -- "$raw" && pwd
 }
@@ -51,6 +57,113 @@ require_bin() {
     printf 'tracefleet-observability: %s not found; install with: sudo pacman -S --needed grafana tempo\n' "$1" >&2
     exit 1
   fi
+}
+
+plugin_version() {
+  file=$root/ops/observability/grafana/tempo-plugin.version
+  ver=$(tr -d '[:space:]' < "$file")
+  case $ver in
+    *[!0-9.]*)
+      printf 'tracefleet-observability: bad tempo plugin version\n' >&2
+      exit 1
+      ;;
+  esac
+  case $ver in
+    *.*.*) ;;
+    *)
+      printf 'tracefleet-observability: bad tempo plugin version\n' >&2
+      exit 1
+      ;;
+  esac
+  printf '%s\n' "$ver"
+}
+
+json_field() {
+  key=$1
+  file=$2
+  awk -v key="$key" '
+    {
+      pattern = "\"" key "\"[ \t]*:[ \t]*\""
+      if (match($0, pattern)) {
+        rest = substr($0, RSTART + RLENGTH)
+        if (match(rest, /^[^"]*/)) {
+          print substr(rest, RSTART, RLENGTH)
+          found = 1
+          exit
+        }
+      }
+    }
+    END { if (!found) exit 1 }
+  ' "$file"
+}
+
+plugin_matches() {
+  dir=$1
+  ver=$2
+  json=$dir/tempo/plugin.json
+  if [ ! -f "$json" ]; then
+    return 1
+  fi
+  if [ "$(json_field type "$json" || true)" != "datasource" ]; then
+    return 1
+  fi
+  if [ "$(json_field id "$json" || true)" != "tempo" ]; then
+    return 1
+  fi
+  if [ "$(json_field version "$json" || true)" != "$ver" ]; then
+    return 1
+  fi
+  exe=$(json_field executable "$json" || true)
+  if [ -z "$exe" ]; then
+    return 0
+  fi
+  case $exe in
+    *[!A-Za-z0-9_-]*) return 1 ;;
+  esac
+  if [ -x "$dir/tempo/$exe" ]; then
+    return 0
+  fi
+  for path in "$dir/tempo/${exe}_"*; do
+    if [ -f "$path" ] && [ -x "$path" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+ensure_plugin() {
+  ver=$(plugin_version)
+  plugins=$TRACEFLEET_STATE/grafana/plugins
+  case $plugins in
+    /*/grafana/plugins) ;;
+    *)
+      printf 'tracefleet-observability: refusing plugins dir %s\n' "$plugins" >&2
+      return 1
+      ;;
+  esac
+  mkdir -p "$plugins"
+  if plugin_matches "$plugins" "$ver"; then
+    return 0
+  fi
+  rm -rf -- "$plugins/tempo"
+  if ! grafana cli --homepath "$homepath" --pluginsDir "$plugins" plugins install tempo "$ver"; then
+    printf 'tracefleet-observability: tempo plugin %s install failed\n' "$ver" >&2
+    return 1
+  fi
+  if ! plugin_matches "$plugins" "$ver"; then
+    printf 'tracefleet-observability: tempo plugin %s is not installed in %s\n' "$ver" "$plugins" >&2
+    return 1
+  fi
+}
+
+cmd_ensure_plugin() {
+  require_bin grafana
+  if [ ! -d "$homepath" ]; then
+    printf 'tracefleet-observability: grafana homepath %s is missing\n' "$homepath" >&2
+    exit 1
+  fi
+  prepare_env
+  ensure_plugin
 }
 
 proc_fields() {
@@ -226,6 +339,9 @@ cmd_up() {
       abort_up "$code"
     fi
   fi
+  if ! ensure_plugin; then
+    abort_up 1
+  fi
   if note_start grafana "$pid_grafana" "$log_grafana" "$homepath" \
     grafana server --homepath "$homepath" --config "$grafana_ini"; then
     own_grafana=1
@@ -257,6 +373,26 @@ cmd_down() {
   stop_pid tempo "$pid_tempo"
 }
 
+cmd_verify() {
+  trace_id=$1
+  case $trace_id in
+    *[!0-9a-f]*)
+      usage
+      ;;
+  esac
+  if [ "${#trace_id}" -ne 32 ]; then
+    usage
+  fi
+  if ! command -v node >/dev/null 2>&1; then
+    printf 'tracefleet-observability: node not found\n' >&2
+    exit 1
+  fi
+  node "$root/ops/observability/grafana/panel-query.mjs" \
+    --dashboard "$dashboards/tracefleet-replay.json" \
+    --trace-id "$trace_id" \
+    --grafana "${TRACEFLEET_GRAFANA_URL:-http://127.0.0.1:3001}"
+}
+
 if [ "$#" -lt 1 ]; then
   usage
 fi
@@ -279,6 +415,18 @@ case $cmd in
       usage
     fi
     cmd_down
+    ;;
+  ensure-plugin)
+    if [ "$#" -ne 0 ]; then
+      usage
+    fi
+    cmd_ensure_plugin
+    ;;
+  verify)
+    if [ "$#" -ne 1 ]; then
+      usage
+    fi
+    cmd_verify "$1"
     ;;
   *)
     usage

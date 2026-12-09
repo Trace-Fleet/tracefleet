@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_LOG_PORT, grafanaTraceUrl, settleSpanStatus, startLive } from "../demo/live-server.mjs";
+import { defaultFixtureDir, loadFixture } from "../src/replay.js";
 
 const packageDir = dirname(fileURLToPath(new URL(".", import.meta.url)));
 const liveScript = join(packageDir, "demo", "live.mjs");
@@ -1162,6 +1163,66 @@ setInterval(() => {}, 1000);
         workerPid = null;
       }
     }
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("a fixture run rebases span times into the run window", { timeout: 15000 }, async () => {
+  const records = loadFixture(defaultFixtureDir());
+  let earliest = null;
+  let latest = null;
+  for (const record of records) {
+    const time = BigInt(record.timeUnixNano);
+    if (earliest == null || time < earliest) earliest = time;
+    if (latest == null || time > latest) latest = time;
+  }
+  const duration = latest - earliest;
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-rebase-"));
+  let live;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      fixtureGapMs: 0,
+      otlpEndpoint: null,
+    });
+    const started = BigInt(Date.now()) * 1000000n;
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "rebase", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202, JSON.stringify(accepted));
+    let body = null;
+    for (let i = 0; i < 80; i += 1) {
+      const response = await fetch(`${live.url}runs/${accepted.runId}/spans?limit=20`);
+      body = await response.json();
+      const spans = body.spans ?? [];
+      if (spans.length === chain.length && spans.every((span) => span.status === "ok")) break;
+      await delay(50);
+    }
+    const finished = BigInt(Date.now()) * 1000000n;
+    assert.equal(body.spans.length, chain.length);
+    const byName = new Map(body.spans.map((span) => [span.name, span]));
+    let parent = null;
+    for (const name of chain) {
+      const span = byName.get(name);
+      assert.ok(span, name);
+      assert.equal(span.parentSpanId, parent ? parent.spanId : null);
+      const start = BigInt(span.startTimeUnixNano);
+      const end = BigInt(span.endTimeUnixNano);
+      assert.equal(start >= started, true, name);
+      assert.equal(end <= finished + duration, true, name);
+      assert.equal(end - start <= duration, true, name);
+      assert.equal(start === earliest, false, name);
+      parent = span;
+    }
+    const root = byName.get(chain[0]);
+    assert.equal(BigInt(root.endTimeUnixNano) - BigInt(root.startTimeUnixNano), duration);
+  } finally {
+    if (live) await live.shutdown();
     rmSync(stateDir, { recursive: true, force: true });
   }
 });
