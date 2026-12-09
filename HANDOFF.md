@@ -67,6 +67,12 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 - Days 13–15: Replay dashboard + 90-second demo video + kill-switch test.
 - Then apply to Grok for Builders with repo + demo.
 
+### potetos-for-everyone skills to pull in when needed
+- These skills exist in potetos-for-everyone (TheOnlyFusionCube/potetos-for-everyone, main at 79595c9, version 0.1.0) but are not in the repo's committed `.agents/skills`. Pull them in only when a PoC step needs them.
+  - statechart: model the kill switch's stop and drain states, to back the no-data-loss claim.
+  - benchmark-checklist and principle-explain-the-number: measure tracing overhead and report the numbers honestly.
+- The two verification skills already committed in `.agents/skills`, create-verification-skill and maintain-verification-skill, differ from the potetos-for-everyone 79595c9 copies. Diff them before PoC days 5–8 (the alias-sync verification loop), and do not swap them blindly.
+
 ## Bots
 - Tracefleet Lead (this bot): primary project bot; machine work, coding, verification.
 - Personal bot created last, only after the project lane is proven. Dedicated workspace, personal connectors only, native Grok Bot memory only, lane seal in the first line of instructions.
