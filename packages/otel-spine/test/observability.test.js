@@ -791,6 +791,39 @@ test("a failed tempo install leaves the plugin that is already installed", () =>
   assert.equal(existsSync(join(state, "grafana/plugins/tempo.prev")), false);
 });
 
+test("ensure-plugin does not start grafana while a server is recorded", async () => {
+  const state = mkdtempSync(join(tmpdir(), "tracefleet-plugin-nostart-"));
+  const { env } = stageFakes({ TRACEFLEET_STATE_DIR: state });
+  const pluginJson = join(state, "grafana/plugins/tempo/plugin.json");
+  mkdirSync(dirname(pluginJson), { recursive: true });
+  mkdirSync(join(state, "run"), { recursive: true });
+  writeFileSync(pluginJson, `${JSON.stringify({
+    type: "datasource",
+    name: "Tempo",
+    id: "tempo",
+    info: { version: "0.0.1" },
+  }, null, 2)}\n`);
+  const sleeper = spawn("sleep", ["120"]);
+  const oldPid = String(sleeper.pid);
+  try {
+    const stat = readFileSync(`/proc/${oldPid}/stat`, "utf8");
+    const start = stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[19];
+    const pidFile = join(state, "run/grafana.pid");
+    writeFileSync(pidFile, `${oldPid} ${start}\n`);
+    const result = spawnSync(script, ["ensure-plugin"], { encoding: "utf8", env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.includes("grafana stopped"), false);
+    assert.equal(readFileSync(pidFile, "utf8"), `${oldPid} ${start}\n`);
+    assert.equal(spawnSync("kill", ["-0", oldPid]).status, 0);
+    assert.equal(JSON.parse(readFileSync(pluginJson, "utf8")).info.version, pluginVersion);
+    const calls = readFileSync(join(state, "captured/grafana.calls"), "utf8").trim().split("\n");
+    assert.deepEqual(calls.filter((line) => line.startsWith("server ")), []);
+    assert.equal(calls.filter((line) => line.startsWith("cli ")).length, 1);
+  } finally {
+    if (sleeper.exitCode === null) sleeper.kill("SIGTERM");
+  }
+});
+
 test("up restarts a running grafana after the tempo plugin is replaced", { timeout: 15000 }, async () => {
   const state = mkdtempSync(join(tmpdir(), "tracefleet-plugin-restart-"));
   const { env } = stageFakes({ TRACEFLEET_STATE_DIR: state });

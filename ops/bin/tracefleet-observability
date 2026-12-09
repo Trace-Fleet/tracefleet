@@ -196,16 +196,6 @@ cmd_ensure_plugin() {
   if ! ensure_plugin; then
     exit 1
   fi
-  if [ "${plugin_replaced:-0}" -ne 1 ] || ! pid_alive "$pid_grafana"; then
-    return 0
-  fi
-  stop_pid grafana "$pid_grafana"
-  code=0
-  note_start grafana "$pid_grafana" "$log_grafana" "$homepath" \
-    grafana server --homepath "$homepath" --config "$grafana_ini" || code=$?
-  if [ "$code" -ne 0 ]; then
-    exit "$code"
-  fi
 }
 
 proc_fields() {
