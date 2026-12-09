@@ -142,18 +142,48 @@ ensure_plugin() {
       ;;
   esac
   mkdir -p "$plugins"
+  plugin_replaced=0
   if plugin_matches "$plugins" "$ver"; then
     return 0
   fi
-  rm -rf -- "$plugins/tempo"
-  if ! grafana cli --homepath "$homepath" --pluginsDir "$plugins" plugins install tempo "$ver"; then
+  stage=$(mktemp -d "$TRACEFLEET_STATE/grafana/plugin-stage.XXXXXX")
+  if ! grafana cli --homepath "$homepath" --pluginsDir "$stage" plugins install tempo "$ver"; then
+    rm -rf -- "$stage"
     printf 'tracefleet-observability: tempo plugin %s install failed\n' "$ver" >&2
     return 1
   fi
-  if ! plugin_matches "$plugins" "$ver"; then
+  if ! plugin_matches "$stage" "$ver"; then
+    rm -rf -- "$stage"
     printf 'tracefleet-observability: tempo plugin %s is not installed in %s\n' "$ver" "$plugins" >&2
     return 1
   fi
+  backup=$plugins/tempo.prev
+  rm -rf -- "$backup"
+  moved=0
+  if [ -d "$plugins/tempo" ]; then
+    mv -- "$plugins/tempo" "$backup"
+    moved=1
+  fi
+  if ! mv -- "$stage/tempo" "$plugins/tempo"; then
+    if [ "$moved" -eq 1 ]; then
+      mv -- "$backup" "$plugins/tempo"
+    fi
+    rm -rf -- "$stage"
+    printf 'tracefleet-observability: tempo plugin %s install failed\n' "$ver" >&2
+    return 1
+  fi
+  rm -rf -- "$backup" "$stage"
+  plugin_replaced=1
+}
+
+stop_grafana_for_plugin() {
+  if [ "${plugin_replaced:-0}" -ne 1 ]; then
+    return 0
+  fi
+  if ! pid_alive "$pid_grafana"; then
+    return 0
+  fi
+  stop_pid grafana "$pid_grafana"
 }
 
 cmd_ensure_plugin() {
@@ -163,7 +193,19 @@ cmd_ensure_plugin() {
     exit 1
   fi
   prepare_env
-  ensure_plugin
+  if ! ensure_plugin; then
+    exit 1
+  fi
+  if [ "${plugin_replaced:-0}" -ne 1 ] || ! pid_alive "$pid_grafana"; then
+    return 0
+  fi
+  stop_pid grafana "$pid_grafana"
+  code=0
+  note_start grafana "$pid_grafana" "$log_grafana" "$homepath" \
+    grafana server --homepath "$homepath" --config "$grafana_ini" || code=$?
+  if [ "$code" -ne 0 ]; then
+    exit "$code"
+  fi
 }
 
 proc_fields() {
@@ -342,6 +384,7 @@ cmd_up() {
   if ! ensure_plugin; then
     abort_up 1
   fi
+  stop_grafana_for_plugin
   if note_start grafana "$pid_grafana" "$log_grafana" "$homepath" \
     grafana server --homepath "$homepath" --config "$grafana_ini"; then
     own_grafana=1

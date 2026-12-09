@@ -203,6 +203,9 @@ function fakeBin() {
     "n=$((n + 1))",
     'printf "%s\\n" "$n" > "$TRACEFLEET_STATE/captured/$base.count"',
     'if [ "$1" = "cli" ]; then',
+    '  if [ "${TRACEFLEET_FAKE_PLUGIN:-}" = "fail" ]; then',
+    "    exit 1",
+    "  fi",
     "  dir=",
     "  prev=",
     "  ver=",
@@ -503,7 +506,7 @@ test("up backgrounds grafana and tempo with the repo configs", { timeout: 15000 
     const calls = readFileSync(join(state, "captured/grafana.calls"), "utf8").trim().split("\n");
     assert.equal(calls.filter((line) => line.startsWith("cli ")).length, 1);
     assert.match(calls[0], new RegExp(`plugins install tempo ${pluginVersion}$`));
-    assert.equal(calls[0].includes(`--pluginsDir ${join(state, "grafana/plugins")}`), true);
+    assert.match(calls[0], /--pluginsDir \S+\/grafana\/plugin-stage\./);
     const installed = JSON.parse(readFileSync(join(state, "grafana/plugins/tempo/plugin.json"), "utf8"));
     assert.equal(installed.id, "tempo");
     assert.equal(installed.type, "datasource");
@@ -768,6 +771,64 @@ test("ensure-plugin is a no-op when the pinned tempo plugin is present and fails
   assert.equal(existsSync(join(missing, "grafana/plugins/tempo/plugin.json")), false);
   const attempted = readFileSync(join(missing, "captured/grafana.calls"), "utf8");
   assert.match(attempted, new RegExp(`plugins install tempo ${pluginVersion}`));
+});
+
+test("a failed tempo install leaves the plugin that is already installed", () => {
+  const state = mkdtempSync(join(tmpdir(), "tracefleet-plugin-keep-"));
+  const { env } = stageFakes({ TRACEFLEET_STATE_DIR: state, TRACEFLEET_FAKE_PLUGIN: "fail" });
+  const pluginJson = join(state, "grafana/plugins/tempo/plugin.json");
+  mkdirSync(dirname(pluginJson), { recursive: true });
+  writeFileSync(pluginJson, `${JSON.stringify({
+    type: "datasource",
+    name: "Tempo",
+    id: "tempo",
+    info: { version: "0.0.1" },
+  }, null, 2)}\n`);
+  const failed = spawnSync(script, ["ensure-plugin"], { encoding: "utf8", env });
+  assert.notEqual(failed.status, 0, failed.stdout);
+  assert.match(failed.stderr, /install failed/);
+  assert.equal(JSON.parse(readFileSync(pluginJson, "utf8")).info.version, "0.0.1");
+  assert.equal(existsSync(join(state, "grafana/plugins/tempo.prev")), false);
+});
+
+test("up restarts a running grafana after the tempo plugin is replaced", { timeout: 15000 }, async () => {
+  const state = mkdtempSync(join(tmpdir(), "tracefleet-plugin-restart-"));
+  const { env } = stageFakes({ TRACEFLEET_STATE_DIR: state });
+  const pluginJson = join(state, "grafana/plugins/tempo/plugin.json");
+  mkdirSync(dirname(pluginJson), { recursive: true });
+  mkdirSync(join(state, "run"), { recursive: true });
+  writeFileSync(pluginJson, `${JSON.stringify({
+    type: "datasource",
+    name: "Tempo",
+    id: "tempo",
+    info: { version: "0.0.1" },
+  }, null, 2)}\n`);
+  const sleeper = spawn("sleep", ["120"]);
+  const oldPid = String(sleeper.pid);
+  try {
+    const stat = readFileSync(`/proc/${oldPid}/stat`, "utf8");
+    const start = stat.slice(stat.lastIndexOf(")") + 1).trim().split(/\s+/)[19];
+    writeFileSync(join(state, "run/grafana.pid"), `${oldPid} ${start}\n`);
+    const up = spawnSync(script, ["up"], { encoding: "utf8", env });
+    assert.equal(up.status, 0, `${up.stderr}\n${up.stdout}`);
+    assert.match(up.stdout, /grafana stopped/);
+    await new Promise((resolve) => {
+      if (sleeper.exitCode !== null || sleeper.signalCode !== null) resolve();
+      else sleeper.once("close", resolve);
+    });
+    assert.equal(sleeper.exitCode, null);
+    assert.equal(sleeper.signalCode, "SIGTERM");
+    const newPid = readFileSync(join(state, "run/grafana.pid"), "utf8").trim().split(/\s+/)[0];
+    assert.notEqual(newPid, oldPid);
+    assert.equal(spawnSync("kill", ["-0", newPid]).status, 0);
+    assert.equal(JSON.parse(readFileSync(pluginJson, "utf8")).info.version, pluginVersion);
+    const calls = readFileSync(join(state, "captured/grafana.calls"), "utf8").trim().split("\n");
+    assert.equal(calls.filter((line) => line.startsWith("cli ")).length, 1);
+    assert.match(calls.at(-1), /^server /);
+  } finally {
+    if (sleeper.exitCode === null) sleeper.kill("SIGTERM");
+    spawnSync(script, ["down"], { encoding: "utf8", env });
+  }
 });
 
 test("verify posts the stored dashboard target and fails when the tempo plugin is missing", async () => {
