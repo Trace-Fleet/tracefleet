@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { publicAttributes } from "./identity.js";
 
@@ -37,11 +37,22 @@ export function serializeSpan(span) {
     endTimeUnixNano: span.endTimeUnixNano ?? span.startTimeUnixNano ?? "0",
   };
   if (Object.keys(resource).length > 0) row.resource = resource;
+  const status = otlpStatus(span.status);
+  if (status) row.status = { code: span.status.code, ...(status.message ? { message: status.message } : {}) };
   return row;
+}
+
+function otlpStatus(status) {
+  if (!status || (status.code !== "ok" && status.code !== "error")) return null;
+  return {
+    code: status.code === "error" ? 2 : 1,
+    message: typeof status.message === "string" ? status.message : "",
+  };
 }
 
 function otlpPayload(span) {
   const row = serializeSpan(span);
+  const status = otlpStatus(span.status);
   return {
     resourceSpans: [
       {
@@ -64,6 +75,7 @@ function otlpPayload(span) {
                   name: event.name,
                   attributes: otlpAttributes(event.attributes),
                 })),
+                ...(status ? { status } : {}),
               },
             ],
           },
@@ -108,17 +120,76 @@ export function configuredOtlpEndpoint(env = process.env) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+export function latestSpanRows(text) {
+  const order = [];
+  const byId = new Map();
+  for (const line of String(text || "").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let row;
+    try {
+      row = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    if (!row || typeof row.spanId !== "string" || row.spanId.length === 0) continue;
+    if (!byId.has(row.spanId)) order.push(row.spanId);
+    byId.set(row.spanId, row);
+  }
+  return order.map((id) => byId.get(id));
+}
+
 export function createExporter({ jsonlPath, otlpEndpoint = null, otlpTimeoutMs = 200 } = {}) {
   mkdirSync(dirname(jsonlPath), { recursive: true });
   writeFileSync(jsonlPath, "", { flag: "wx", mode: 0o600 });
   const endpoint = typeof otlpEndpoint === "string" && otlpEndpoint.trim() ? otlpEndpoint.trim() : null;
   const pending = [];
+  const spilled = new Map();
 
-  function exportSpan(span) {
-    appendFileSync(jsonlPath, `${JSON.stringify(serializeSpan(span))}\n`);
+  function postSpan(span) {
     if (!endpoint) return;
     const task = postOtlp(endpoint, JSON.stringify(otlpPayload(span)), otlpTimeoutMs).catch(() => {});
     pending.push(task);
+  }
+
+  function exportSpan(span) {
+    appendFileSync(jsonlPath, `${JSON.stringify(serializeSpan(span))}\n`);
+    postSpan(span);
+  }
+
+  function spill(span) {
+    const line = JSON.stringify(serializeSpan(span));
+    if (spilled.get(span.spanId) === line) return;
+    spilled.set(span.spanId, line);
+    appendFileSync(jsonlPath, `${line}\n`);
+  }
+
+  function forget(spanId) {
+    spilled.delete(spanId);
+  }
+
+  function reconcile(spans) {
+    const existing = latestSpanRows(readFileSync(jsonlPath, "utf8"));
+    const byId = new Map(existing.map((row) => [row.spanId, row]));
+    const order = existing.map((row) => row.spanId);
+    const lines = new Map();
+    for (const span of spans) {
+      const row = serializeSpan(span);
+      if (!byId.has(row.spanId)) order.push(row.spanId);
+      byId.set(row.spanId, row);
+      lines.set(row.spanId, JSON.stringify(row));
+    }
+    const body = order.map((id) => JSON.stringify(byId.get(id)));
+    writeFileSync(jsonlPath, body.length ? `${body.join("\n")}\n` : "", { mode: 0o600 });
+    for (const id of [...spilled.keys()]) {
+      if (!lines.has(id)) spilled.delete(id);
+    }
+    for (const [id, line] of lines) spilled.set(id, line);
+    return order.map((id) => byId.get(id));
+  }
+
+  function postRows(rows) {
+    for (const row of rows) postSpan(row);
   }
 
   async function flush() {
@@ -132,5 +203,5 @@ export function createExporter({ jsonlPath, otlpEndpoint = null, otlpTimeoutMs =
     }));
   }
 
-  return { exportSpan, flush, jsonlPath, otlpEndpoint: endpoint };
+  return { exportSpan, spill, forget, reconcile, postRows, flush, jsonlPath, otlpEndpoint: endpoint };
 }

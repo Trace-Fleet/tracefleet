@@ -1,7 +1,16 @@
 export { decodeExportLogs } from "./decode-logs.js";
+export {
+  createDegradeWatch,
+  degradationLink,
+  degradeConfig,
+  degradeScenario,
+  providerOf,
+  signalFromRecord,
+  signalOf,
+} from "./degrade.js";
 export { publicAttributes } from "./identity.js";
-export { createIds, formatChain, formatTree, openSpan } from "./spans.js";
-export { attachGrok } from "./attach.js";
+export { considerTime, createIds, formatChain, formatTree, openSpan } from "./spans.js";
+export { attachGrok, createGrokSession } from "./attach.js";
 export { formatTraceparent, parentFromEnv, parseTraceparent, spawnWithTrace, traceEnv } from "./traceparent.js";
 export { configuredOtlpEndpoint, createExporter, serializeSpan } from "./export.js";
-export { formatReplay, loadFixture, replayDemo, replayRecords, runWorker } from "./replay.js";
+export { formatReplay, loadFixture, openWorkerSpan, replayDemo, replayRecords, runWorker } from "./replay.js";
