@@ -1,0 +1,103 @@
+#!/bin/sh
+set -eu
+
+here=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+root=$(CDPATH='' cd -- "$here/../.." && pwd)
+src=$root/ops/systemd
+unit_list='tracefleet-tempo.service tracefleet-grafana.service tracefleet-live.service tracefleet-observability.target'
+
+if [ "$(id -u)" -eq 0 ]; then
+  printf 'install-observability-units: run as your user, not root\n' >&2
+  exit 1
+fi
+
+if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+  dest=$XDG_CONFIG_HOME/systemd/user
+elif [ -n "${HOME:-}" ]; then
+  dest=$HOME/.config/systemd/user
+else
+  printf 'install-observability-units: HOME is unset\n' >&2
+  exit 1
+fi
+
+usage() {
+  printf 'usage: install-observability-units [--enable] [--now] | --uninstall\n' >&2
+  exit 2
+}
+
+enable=0
+now=0
+uninstall=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --enable) enable=1 ;;
+    --now) now=1 ;;
+    --uninstall) uninstall=1 ;;
+    *) usage ;;
+  esac
+  shift
+done
+
+if [ "$uninstall" -eq 1 ] && { [ "$enable" -eq 1 ] || [ "$now" -eq 1 ]; }; then
+  usage
+fi
+
+for name in $unit_list; do
+  if [ ! -f "$src/$name" ]; then
+    printf 'install-observability-units: missing %s\n' "$src/$name" >&2
+    exit 1
+  fi
+done
+
+mkdir -p "$dest"
+
+if [ "$uninstall" -eq 1 ]; then
+  present=0
+  for name in $unit_list; do
+    if [ -e "$dest/$name" ] || [ -L "$dest/$name" ]; then
+      present=1
+    fi
+  done
+  stop_status=0
+  if [ "$present" -eq 1 ] && command -v systemctl >/dev/null 2>&1; then
+    systemctl --user disable --now $unit_list || stop_status=$?
+  fi
+  for name in $unit_list; do
+    rm -f "$dest/$name"
+  done
+  reload_status=0
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user daemon-reload || reload_status=$?
+  fi
+  if [ "$stop_status" -ne 0 ]; then
+    printf 'install-observability-units: removed %s but systemctl failed\n' "$dest" >&2
+    exit "$stop_status"
+  fi
+  if [ "$reload_status" -ne 0 ]; then
+    printf 'install-observability-units: removed %s but systemctl failed\n' "$dest" >&2
+    exit "$reload_status"
+  fi
+  printf 'uninstalled %s\n' "$dest"
+  exit 0
+fi
+
+for name in $unit_list; do
+  ln -sfn "$src/$name" "$dest/$name"
+done
+
+if ! command -v systemctl >/dev/null 2>&1; then
+  printf 'install-observability-units: systemctl not found\n' >&2
+  exit 1
+fi
+
+systemctl --user daemon-reload
+
+if [ "$now" -eq 1 ]; then
+  systemctl --user enable --now $unit_list
+elif [ "$enable" -eq 1 ]; then
+  systemctl --user enable $unit_list
+else
+  printf '%s\n' \
+    'systemctl --user enable --now tracefleet-tempo.service tracefleet-grafana.service' \
+    'systemctl --user enable --now tracefleet-live.service tracefleet-observability.target'
+fi
