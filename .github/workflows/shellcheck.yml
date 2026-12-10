@@ -1,0 +1,41 @@
+name: ShellCheck
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          files=()
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            files+=("$path")
+          done < <(git ls-files '*.sh')
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            case "$path" in
+              *.sh) continue ;;
+            esac
+            [ -f "$path" ] || continue
+            line=
+            IFS= read -r -n 128 line < "$path" || true
+            case "$line" in
+              '#!/bin/sh' | '#!/bin/bash' | '#!/usr/bin/sh' | '#!/usr/bin/bash' | '#!/usr/bin/env sh' | '#!/usr/bin/env bash' | '#!/bin/sh '* | '#!/bin/bash '* | '#!/usr/bin/sh '* | '#!/usr/bin/bash '* | '#!/usr/bin/env sh '* | '#!/usr/bin/env bash '*)
+                files+=("$path")
+                ;;
+            esac
+          done < <(git ls-files)
+          if [ "${#files[@]}" -eq 0 ]; then
+            exit 0
+          fi
+          shellcheck -S error "${files[@]}"
