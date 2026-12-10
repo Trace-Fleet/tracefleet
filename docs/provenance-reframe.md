@@ -1,21 +1,39 @@
 # reframe: provenance attributes on tracefleet spans
 
 skill: pstack `/reframe`, followed as written.
-sources read (read-only): Trace-Fleet/tracefleet main `54c597b` (HANDOFF.md, README.md, docs/evidence/milestone-1.md, packages/otel-spine/src/{spans,replay,attach,export,identity,traceparent,decode-logs}.js, test/privacy.test.js); PR #18 head `064d4ce` (still draft, not merged) and its `grok-code-schema-example.json`; the committed scrubbed capture `packages/otel-spine/test/fixtures/grok-1.0.100`, decoded on il00k with the repo's own decoder; the Grok CLI monitoring guide; OTel GenAI semconv repo at `e008af4` (2026-12-09 10:55 PM ET); OTel spec; W3C PROV-DM; SLSA v1.2; OpenLineage.
+sources read (read-only): Trace-Fleet/tracefleet main `e134aeb` for link and merge status (`packages/otel-spine/src/{spans,export,provenance,replay}.js`, `packages/otel-spine/test/provenance.test.js`, `pnpm replay` on `packages/otel-spine/test/fixtures/grok-1.0.100`). An earlier pass on main `54c597b` read HANDOFF.md, README.md, docs/evidence/milestone-1.md, `packages/otel-spine/src/{spans,replay,attach,export,identity,traceparent,decode-logs}.js`, and `test/privacy.test.js`. PR #18 merged as `01c1e24` (head `064d4ce`). The schema example is on main at `packages/otel-spine/test/fixtures/grok-code-schema-example.json`. The committed scrubbed capture `packages/otel-spine/test/fixtures/grok-1.0.100` was decoded on il00k with the repo's own decoder. Also read: the Grok CLI monitoring guide; OTel GenAI semconv repo at `e008af4` (2026-12-09 10:55 PM ET); OTel spec; W3C PROV-DM; SLSA v1.2; OpenLineage.
 
-## what the code actually records today
+## what the code records on main `e134aeb`
 
-`pnpm replay` on the fixture gives 5 spans, no links:
+`pnpm replay` on `packages/otel-spine/test/fixtures/grok-1.0.100` prints five spans. The tree lists parents and span ids. Links are in the JSONL file named on the last line (`jsonl=<temp>/spans.jsonl`).
 
-| span | attributes |
-| --- | --- |
-| `invoke_agent chief-of-staff` | gen_ai.operation.name, gen_ai.agent.name, tracefleet.delegated_to |
-| `subagent worker` | gen_ai.operation.name=invoke_agent, gen_ai.agent.name, tracefleet.delegated_by, tracefleet.session.id |
-| `invoke_agent worker` | same as above; events session_start, model_switched, session_end |
-| `chat grok-4.7` | gen_ai.request.model, gen_ai.provider.name, gen_ai.usage.*, tracefleet.prompt.id, tracefleet.session.id |
-| `execute_tool run_terminal_command` | gen_ai.tool.name, gen_ai.tool.call.id, tracefleet.prompt.id, tracefleet.session.id |
+```
+invoke_agent chief-of-staff > subagent worker > invoke_agent worker > chat grok-4.7 > execute_tool run_terminal_command
+trace=00000000000000000000000000000001
+invoke_agent chief-of-staff trace=00000000000000000000000000000001 span=0000000000000002 parent=-
+  subagent worker trace=00000000000000000000000000000001 span=0000000000000003 parent=0000000000000002
+    invoke_agent worker trace=00000000000000000000000000000001 span=0000000000000004 parent=0000000000000003
+      chat grok-4.7 trace=00000000000000000000000000000001 span=0000000000000005 parent=0000000000000004
+        execute_tool run_terminal_command trace=00000000000000000000000000000001 span=0000000000000006 parent=0000000000000005
+```
 
-- no span in `spans.js` has a `links` field, and `export.js` serializes none (`rg links packages/otel-spine/src` finds nothing).
+`createIds()` starts at 1, and this fixture does not claim log span ids, so those ids are stable. The JSONL has five rows. `subagent worker` (`0000000000000003`) has one link:
+
+```json
+{"traceId":"00000000000000000000000000000001","spanId":"0000000000000006","attributes":{"tracefleet.prov.relation":"used"}}
+```
+
+That `spanId` is `execute_tool run_terminal_command`. The other four rows have `links: []`. This capture has one tool span, so `linkEarlierTools` adds nothing here.
+
+| span | attributes | links |
+| --- | --- | --- |
+| `invoke_agent chief-of-staff` | gen_ai.operation.name, gen_ai.agent.name, tracefleet.delegated_to | `[]` |
+| `subagent worker` | gen_ai.operation.name=invoke_agent, gen_ai.agent.name, gen_ai.conversation.id, tracefleet.delegated_by, tracefleet.prompt.id, tracefleet.session.id | one, to the tool span, `tracefleet.prov.relation=used` |
+| `invoke_agent worker` | gen_ai.operation.name, gen_ai.agent.name, gen_ai.conversation.id, tracefleet.delegated_by, tracefleet.session.id; events grok_code.session_start, grok_code.model_switched, grok_code.session_end | `[]` |
+| `chat grok-4.7` | gen_ai.operation.name, gen_ai.request.model, gen_ai.provider.name, gen_ai.usage.input_tokens, gen_ai.usage.output_tokens, cost_usd_micros, gen_ai.conversation.id, tracefleet.prompt.id, tracefleet.session.id | `[]` |
+| `execute_tool run_terminal_command` | gen_ai.operation.name, gen_ai.tool.name, gen_ai.tool.call.id, gen_ai.conversation.id, tracefleet.prompt.id, tracefleet.session.id | `[]` |
+
+- `spans.js:116` sets `links: []` on the span `openSpan` returns. `provenance.js` `linkUsed` appends `{traceId, spanId, attributes}`. `export.js` writes `links` into JSONL (`serializeSpan` line 36, `serializeLinks` line 46) and into the OTLP span (line 87). `provenance.test.js:52` checks that this fixture keeps the five-span parent chain and exports the usage link in JSONL and OTLP.
 - `spans.js` defines a `skill` kind (`skill <name>`, `tracefleet.skill.name`), but neither replay nor attach opens one.
 - the native Grok log records carry ids and counts only: `session.id`, `prompt.id`, `tool_use_id`, `prompt_length`, `response_length`, tokens, `stop_reason`, and on `tool_decision` the permission fields `decision`, `access_kind`, `permission_mode`, `source`. no prompt text, no tool arguments, no file paths, no skill names, and empty `trace_id`/`span_id`.
 - the Grok CLI guide says the stream is "Content-free by default" and lists gates: `OTEL_LOG_USER_PROMPTS` (prompt text), `OTEL_LOG_TOOL_DETAILS` (tool_parameters preview, file_path, verbatim `skill.name`), `OTEL_LOG_TOOL_CONTENT` (tool_input, tool_output). [grok monitoring guide](https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/24-monitoring-usage.md)
@@ -57,15 +75,17 @@ sources read (read-only): Trace-Fleet/tracefleet main `54c597b` (HANDOFF.md, REA
 - **no content exists to point at.** the fixture and the default stream have lengths, not text. the provenance PR should be useful with zero content.
 - **grok_code.tool_decision is a permission decision** (`decision=allow`, `source=allowed`), not the model's reason for calling the tool. don't label it "why".
 - **privacy tests**: `privacy.test.js` fails if committed files contain identity attribute names or email addresses. content gates would add file paths and prompt text; keep scrubbing.
-- **skill kind is unused.** `spans.js` has a skill span kind; attach.js on #18 keeps `skill_activated` as an event on the worker.
-- **exporter**: `export.js` has no `links` in `serializeSpan` or `otlpPayload`, so links need adding in two places plus tests.
-- **#18 is still draft** (head `064d4ce`), so the provenance PR should branch from main and expect a rebase if #18 merges first.
+- **skill kind is unused by replay and attach.** `spans.js` has a skill span kind. `attach.js` keeps `skill_activated` as an event on the worker. This fixture opens no skill span.
+- **exporter**: `export.js` writes `links` from `serializeSpan` (line 36, `serializeLinks` at line 46) and from the OTLP span (line 87). `provenance.test.js:52` checks the JSONL row and the posted OTLP body.
+- **#18 merged** as `01c1e24` on 2026-12-10 (head `064d4ce`). The schema example is on main at `packages/otel-spine/test/fixtures/grok-code-schema-example.json`. Usage links landed in #20 (`ae57472`), also on main. A follow-up branches from main, which already contains #18 and #20.
 
 ## description, rewritten
 
 "tracefleet should record **usage** for each delegation and tool call: the entities (prompt, system instructions, skill, memory record, file version, earlier tool result) the span used. inputs that are spans are recorded as OTel **span links** carrying a relation value; inputs that are files or skills are recorded as **resolved dependencies** with a source URI plus git revision or content hash; content, when a Grok content gate is on, is pointed to by a **content reference**, never inlined. the existing parent chain and delegation attributes stay. a replay answers 'why did the worker do X' by listing X's used inputs, and Tempo can find spans linked to a given input with `{ link:spanID = ... }`."
 
 ## concrete changes for the provenance PR
+
+On main as of `e134aeb` (#20, `ae57472`). The fixture replay above shows the delegation link. `linkEarlierTools` links a later tool in the same prompt to the earlier tool. This capture has one tool span, and that span's `links` is `[]`.
 
 | change | standard? | spec |
 | --- | --- | --- |
@@ -77,7 +97,7 @@ sources read (read-only): Trace-Fleet/tracefleet main `54c597b` (HANDOFF.md, REA
 | map `tracefleet.session.id` to also emit `gen_ai.conversation.id` (optional, low value) | standard (development) | [gen_ai.conversation.id](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/registry/attributes/gen-ai.md#gen-ai-conversation-id) |
 | input content by reference: `gen_ai.input.messages_ref` / `gen_ai.system_instructions_ref`, only if a content gate is on | standard (development) | [gen_ai.input.messages_ref](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/registry/attributes/gen-ai.md#gen-ai-input-messages-ref) |
 
-regression tests to ask for: links survive JSONL and OTLP serialization; a fixture replay with no content still carries usage links/refs; no content attributes appear unless a gate is set; the 5-span parent chain is unchanged.
+regression coverage on main: `provenance.test.js:52` checks that links survive JSONL and OTLP serialization and that the five-span parent chain is unchanged. The same file checks a later tool linking to an earlier tool.
 
 ## citations cut
 
