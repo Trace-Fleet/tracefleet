@@ -64,7 +64,7 @@ test("demo script prints one nested chief-of-staff to tool trace", () => {
   const spans = readFileSync(jsonlPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(spans.length, rows.length);
   assert.deepEqual(spans.map((span) => span.traceId), rows.map(() => traceId));
-  assert.equal(spans.at(-1).attributes["gen_ai.tool.call.id"], "call-2a4409e1-8146-4e31-b4d8-6459efcb0997-0");
+  assert.equal(spans.at(-1).attributes["gen_ai.tool.call.id"], "call-2dec67cb-f04a-420a-870e-9e5d1ad05e8f-0");
   assert.equal(statSync(jsonlPath).mode & 0o077, 0);
 });
 

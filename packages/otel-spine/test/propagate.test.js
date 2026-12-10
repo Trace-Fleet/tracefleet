@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { loadFixture, replayRecords, runWorker } from "../src/replay.js";
 import { formatTraceparent, spanStartFromTracestate, spawnWithTrace, traceEnv } from "../src/traceparent.js";
 
-const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.100");
+const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.106");
 const records = loadFixture(fixtureDir);
 
 function workerScript() {

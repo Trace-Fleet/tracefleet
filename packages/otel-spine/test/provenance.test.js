@@ -57,7 +57,7 @@ test("fixture replay keeps the parent chain and exports usage links", async () =
       jsonlPath: path,
       otlpEndpoint: `http://127.0.0.1:${capture.port}/v1/traces`,
     });
-    const fixtureDir = fileURLToPath(new URL("./fixtures/grok-1.0.100", import.meta.url));
+    const fixtureDir = fileURLToPath(new URL("./fixtures/grok-1.0.106", import.meta.url));
     const replay = replayRecords(loadFixture(fixtureDir), { exporter });
     await exporter.flush();
 
@@ -85,7 +85,7 @@ test("fixture replay keeps the parent chain and exports usage links", async () =
 
     const decision = tool.events.find((event) => event.name === "grok_code.tool_decision");
     assert.equal(decision.attributes.decision, "allow");
-    assert.equal(decision.attributes.source, "allowed");
+    assert.equal(decision.attributes.source, "config");
 
     const rows = readJsonl(path);
     const exported = rows.find((row) => row.spanId === replay.delegation.spanId);
@@ -106,8 +106,8 @@ test("fixture replay keeps the parent chain and exports usage links", async () =
   }
 });
 
-const fixtureDir = fileURLToPath(new URL("./fixtures/grok-1.0.100", import.meta.url));
-const fixtureSession = "01a24e76-1fab-7d92-bfc7-096a0a252b68";
+const fixtureDir = fileURLToPath(new URL("./fixtures/grok-1.0.106", import.meta.url));
+const fixtureSession = "01a26121-b375-7e33-8b7e-bf2f7149239d";
 
 const fixtureAttributeKeys = [
   "access_kind",
@@ -177,7 +177,7 @@ function versionHits(value, path = "$") {
   return hits;
 }
 
-test("the grok 1.0.100 capture has no file or skill revision", () => {
+test("the grok 1.0.106 capture has no file or skill revision", () => {
   const records = loadFixture(fixtureDir);
   const attributes = new Set();
   const resources = new Set();
@@ -188,8 +188,8 @@ test("the grok 1.0.100 capture has no file or skill revision", () => {
   assert.deepEqual([...attributes].sort(), fixtureAttributeKeys);
   assert.deepEqual([...resources].sort(), fixtureResourceKeys);
   assert.equal(records.some((record) => record.attributes.is_git_repo === true), true);
-  assert.equal(records.find((record) => record.resource).resource["service.version"], "1.0.100 (a43f92cc35ed)");
-  assert.equal(records.find((record) => record.resource).resource["client.version"], "1.0.100");
+  assert.equal(records.find((record) => record.resource).resource["service.version"], "1.0.106 (f5c6f2a85b5a)");
+  assert.equal(records.find((record) => record.resource).resource["client.version"], "1.0.106");
   assert.equal(records.find((record) => record.resource).resource["grok_code.schema.version"], "v1");
   const replay = replayRecords(records);
   assert.deepEqual(versionHits(replay.spans), []);

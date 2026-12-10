@@ -8,8 +8,8 @@ import { createExporter } from "../src/export.js";
 import { loadFixture, replayRecords } from "../src/replay.js";
 import { createIds, openSpan } from "../src/spans.js";
 
-const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.100");
-const toolUseId = "call-2a4409e1-8146-4e31-b4d8-6459efcb0997-0";
+const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.106");
+const toolUseId = "call-2dec67cb-f04a-420a-870e-9e5d1ad05e8f-0";
 
 test("tool events and api token counts land on the matching spans", () => {
   const records = loadFixture(fixtureDir);

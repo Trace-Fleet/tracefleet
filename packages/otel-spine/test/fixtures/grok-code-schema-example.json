@@ -1,5 +1,5 @@
 {
-  "label": "Example built from the Grok CLI external OpenTelemetry schema (grok_code.schema.version v1, scope ai.xai.grok_code). Not a capture. trace_id and span_id are empty, matching that schema and packages/otel-spine/test/fixtures/grok-1.0.100. No identity attributes.",
+  "label": "Example built from the Grok CLI external OpenTelemetry schema (grok_code.schema.version v1, scope ai.xai.grok_code). Not a capture. trace_id and span_id are empty, matching that schema and packages/otel-spine/test/fixtures/grok-1.0.106. No identity attributes.",
   "records": [
     {
       "eventName": "grok_code.session_start",

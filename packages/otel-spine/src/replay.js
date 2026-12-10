@@ -14,7 +14,7 @@ import { delegatorFromTracestate, parentFromEnv, spanStartFromTracestate, traceE
 const FIXTURE_FILES = ["003_v__logs.bin", "005_v__logs.bin"];
 
 export function defaultFixtureDir() {
-  return join(dirname(fileURLToPath(import.meta.url)), "..", "test", "fixtures", "grok-1.0.100");
+  return join(dirname(fileURLToPath(import.meta.url)), "..", "test", "fixtures", "grok-1.0.106");
 }
 
 export function loadFixture(dir) {

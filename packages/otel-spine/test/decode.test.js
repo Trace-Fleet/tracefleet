@@ -7,10 +7,10 @@ import { fileURLToPath } from "node:url";
 import { decodeExportLogs } from "../src/decode-logs.js";
 import { loadFixture } from "../src/replay.js";
 
-const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.100");
+const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.106");
 const hashes = {
-  "003_v__logs.bin": "0ea309e4c90f49cf3129904f654add7ab34d1a1ed2cfd5f392487685bec2a228",
-  "005_v__logs.bin": "0319728255b7ae7fe13345e75aafa32dedfde273b64e4a88c76496d85a4d1279",
+  "003_v__logs.bin": "6fc5c994501ad566d4563e166b984bafcbfa949f25fc30fe9adf43f729f4b161",
+  "005_v__logs.bin": "5daa3bcb5bad351afc498531b3c89520f47c58f83ddae0cc034cf70edcad711b",
 };
 const eventNames = [
   "grok_code.session_start",
@@ -41,10 +41,10 @@ test("decoder yields the ten grok events with empty trace context", () => {
     assert.equal(record.traceId, "");
     assert.equal(record.spanId, "");
     assert.equal(record.flags, 0);
-    assert.equal(record.sessionId, "01a24e76-1fab-7d92-bfc7-096a0a252b68");
+    assert.equal(record.sessionId, "01a26121-b375-7e33-8b7e-bf2f7149239d");
   }
-  assert.equal(records[2].promptId, "27169ee4-89c5-4924-a9e6-5672a3a7be7e");
-  assert.equal(records[4].toolUseId, "call-2a4409e1-8146-4e31-b4d8-6459efcb0997-0");
+  assert.equal(records[2].promptId, "3bbbaaf8-e60f-467a-9627-f782f7a51aca");
+  assert.equal(records[4].toolUseId, "call-2dec67cb-f04a-420a-870e-9e5d1ad05e8f-0");
   assert.equal(records[4].attributes.tool_name, "run_terminal_command");
   assert.equal(records[5].toolUseId, records[4].toolUseId);
   assert.equal(typeof records[3].attributes.input_tokens, "number");
