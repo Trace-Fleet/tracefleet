@@ -371,6 +371,26 @@ test("fixture replay keeps a credential-free repository url", () => {
   }
 });
 
+test("fixture replay stamps a sha256 git HEAD", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tracefleet-stamp-sha256-"));
+  try {
+    git(dir, ["init", "-b", "main", "--object-format=sha256"]);
+    git(dir, ["commit", "--allow-empty", "-m", "stamp"]);
+    const head = gitHead(dir);
+    assert.match(head, /^[0-9a-f]{64}$/);
+    const replay = replayRecords(loadFixture(fixtureDir), { cwd: dir });
+    const link = replay.delegation.links[0];
+    assert.equal(replay.root.attributes["vcs.ref.head.revision"], head);
+    assert.equal(replay.root.resource["vcs.ref.head.revision"], head);
+    assert.equal(link.attributes["tracefleet.prov.relation"], "used");
+    assert.equal(link.attributes["vcs.ref.head.revision"], head);
+    assert.equal(link.attributes["artifact.hash"], undefined);
+    assertNoFileText(JSON.stringify(replay.spans));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("fixture replay outside a git worktree does not invent a revision", () => {
   const dir = mkdtempSync(join(tmpdir(), "tracefleet-stamp-none-"));
   try {

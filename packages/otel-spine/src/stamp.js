@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 const REVISION = "vcs.ref.head.revision";
 const REPOSITORY = "vcs.repository.url.full";
 const HASH = "artifact.hash";
-const SHA = /^[0-9a-f]{40}$/;
+const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const VERSION_KEYS = [REVISION, REPOSITORY, HASH];
 
 function git(dir, args) {
