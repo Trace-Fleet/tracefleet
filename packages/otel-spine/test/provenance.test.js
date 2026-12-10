@@ -210,6 +210,91 @@ test("gen_ai.conversation.id repeats tracefleet.session.id", () => {
   assert.equal(late.attributes["gen_ai.conversation.id"], fixtureSession);
 });
 
+test("a skill activation with a prompt id stays on the worker", () => {
+  const records = [
+    {
+      eventName: "grok_code.user_prompt",
+      sequence: 1,
+      timeUnixNano: "10",
+      sessionId: "sess",
+      promptId: "prompt-1",
+      toolUseId: null,
+      attributes: {
+        "event.sequence": 1,
+        "session.id": "sess",
+        "prompt.id": "prompt-1",
+        model: "grok-4.7",
+        prompt_length: 1,
+      },
+    },
+    {
+      eventName: "grok_code.skill_activated",
+      sequence: 2,
+      timeUnixNano: "20",
+      sessionId: "sess",
+      promptId: "prompt-1",
+      toolUseId: null,
+      attributes: {
+        "event.sequence": 2,
+        "session.id": "sess",
+        "prompt.id": "prompt-1",
+        "skill.name": "poteto-mode",
+        skill_source: "https://example.invalid/skills/poteto-mode",
+        trigger: "skill_tool",
+      },
+    },
+  ];
+  const replay = replayRecords(records);
+  const chat = replay.worker.llmSpans[0];
+  assert.equal(replay.worker.agent.attributes["gen_ai.skill.name"], "poteto-mode");
+  assert.equal(replay.worker.agent.attributes["tracefleet.skill.name"], "poteto-mode");
+  assert.equal(replay.worker.agent.attributes["gen_ai.skill.source.uri"], "https://example.invalid/skills/poteto-mode");
+  assert.equal(replay.worker.agent.events.some((event) => event.name === "grok_code.skill_activated"), true);
+  assert.equal(chat.attributes["gen_ai.skill.name"], undefined);
+  assert.equal(chat.events.some((event) => event.name === "grok_code.skill_activated"), false);
+});
+
+test("a content-bearing input ref is replaced", () => {
+  const secret = "secretprompttext";
+  const ids = createIds();
+  const span = openSpan({
+    kind: "llm",
+    spec: { model: "grok-4.7" },
+    ids,
+    attributes: {
+      "tracefleet.prompt.id": "prompt-1",
+      prompt: secret,
+      "gen_ai.input.messages_ref": `https://example.invalid/${secret}`,
+    },
+  });
+  applyProvenance([span]);
+  assert.equal(JSON.stringify(span).includes(secret), false);
+  assert.equal(span.attributes["gen_ai.input.messages_ref"], "urn:tracefleet:prompt:prompt-1");
+});
+
+test("tools without a prompt id are not linked to each other", () => {
+  const records = [1, 2].map((index) => ({
+    eventName: "grok_code.tool_result",
+    sequence: index,
+    timeUnixNano: String(index),
+    sessionId: "sess",
+    promptId: null,
+    toolUseId: `tool-${index}`,
+    attributes: {
+      "event.sequence": index,
+      "session.id": "sess",
+      tool_name: "read_file",
+      tool_use_id: `tool-${index}`,
+    },
+  }));
+  const replay = replayRecords(records);
+  assert.equal(replay.worker.toolSpans.length, 2);
+  for (const tool of replay.worker.toolSpans) {
+    assert.equal(tool.attributes["tracefleet.prompt.id"], undefined);
+    assert.deepEqual(tool.links, []);
+  }
+});
+
 test("two prompts stay on their chat spans", () => {
   const records = [1, 2].map((index) => ({
     eventName: "grok_code.user_prompt",

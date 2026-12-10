@@ -110,16 +110,17 @@ export function recordedAttributes(attributes) {
 
 function scrub(span) {
   if (!span.attributes || typeof span.attributes !== "object") span.attributes = {};
-  let ref = isAbsoluteUri(span.attributes[INPUT_REF]) ? span.attributes[INPUT_REF] : null;
+  let eventRef = null;
   for (const event of span.events ?? []) {
     const recorded = recordedAttributes(event.attributes);
     event.attributes = recorded.attributes;
-    if (!ref && recorded.ref) ref = recorded.ref;
+    if (!eventRef && recorded.ref) eventRef = recorded.ref;
   }
   const own = recordedAttributes(span.attributes);
   span.attributes = own.attributes;
-  if (!ref && own.ref) ref = own.ref;
-  if (ref && !isAbsoluteUri(span.attributes[INPUT_REF])) span.attributes[INPUT_REF] = ref;
+  if (text(span.attributes[INPUT_REF])) return;
+  const ref = own.ref ?? eventRef;
+  if (ref) span.attributes[INPUT_REF] = ref;
 }
 
 function mirrorConversation(span) {
@@ -132,14 +133,16 @@ function mirrorConversation(span) {
 function liftInputs(span) {
   for (const event of span.events ?? []) {
     const attributes = event.attributes ?? {};
-    const name = text(attributes["gen_ai.skill.name"]) ?? text(attributes["skill.name"]);
-    if (name && !text(span.attributes["gen_ai.skill.name"])) {
-      span.attributes["gen_ai.skill.name"] = name;
-      if (!text(span.attributes["tracefleet.skill.name"])) span.attributes["tracefleet.skill.name"] = name;
-    }
-    const uri = text(attributes["gen_ai.skill.source.uri"]) ?? (isAbsoluteUri(attributes.skill_source) ? attributes.skill_source : null);
-    if (uri && !text(span.attributes["gen_ai.skill.source.uri"])) {
-      span.attributes["gen_ai.skill.source.uri"] = uri;
+    if (event.name === "grok_code.skill_activated") {
+      const name = text(attributes["gen_ai.skill.name"]) ?? text(attributes["skill.name"]);
+      if (name && !text(span.attributes["gen_ai.skill.name"])) {
+        span.attributes["gen_ai.skill.name"] = name;
+        if (!text(span.attributes["tracefleet.skill.name"])) span.attributes["tracefleet.skill.name"] = name;
+      }
+      const uri = text(attributes["gen_ai.skill.source.uri"]) ?? (isAbsoluteUri(attributes.skill_source) ? attributes.skill_source : null);
+      if (uri && !text(span.attributes["gen_ai.skill.source.uri"])) {
+        span.attributes["gen_ai.skill.source.uri"] = uri;
+      }
     }
     for (const key of VERSION_KEYS) {
       const value = text(attributes[key]);
@@ -220,7 +223,8 @@ function linkEarlierTools(spans) {
   const groups = new Map();
   for (const span of spans) {
     if (span.kind !== "tool") continue;
-    const prompt = span.attributes?.["tracefleet.prompt.id"] ?? "";
+    const prompt = text(span.attributes?.["tracefleet.prompt.id"]);
+    if (!prompt) continue;
     const list = groups.get(prompt) ?? [];
     list.push(span);
     groups.set(prompt, list);
