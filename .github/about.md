@@ -30,4 +30,4 @@ Proposed, not applied:
 - `grafana-tempo`
 - `llm-observability`
 
-`grafana-tempo` refers to local Grafana and Grafana Tempo in draft pull request #5. Those programs are not vendored, and that pull request is not on `main`.
+`grafana-tempo` refers to local Grafana and Grafana Tempo. Pull request #5 merged as `1047bc5` on 2026-12-07, and `ops/observability/` is on `main`. Those programs are not vendored. Their configs bind to `127.0.0.1` only.
