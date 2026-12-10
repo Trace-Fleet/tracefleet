@@ -1,6 +1,6 @@
 # Tracefleet — Full Project Handoff
 Owner: Tracefleet Lead · Received 2026-12-06 9:50 AM ET (t10u)
-Status: Clean-slate start (Omarchy fresh install in progress)
+Status: PoC days 9–12. Foundation (steps 1–8) and the alias-sync verification loop are done. main at e134aeb (#21).
 Source of truth: Git. This file is a plan in the repository, not a second store.
 
 ## Goal
@@ -26,6 +26,7 @@ Before marking any PR ready or merging it, and immediately before that action:
 2. Fetch the open code-scanning (CodeQL) alerts on the PR.
 3. If either list is non-empty, stop, report the findings verbatim, and do not mark ready or merge until they are fixed or explicitly waived by Ryan.
 Checks green is not sufficient evidence. The gate is: checks green AND zero unresolved Bugbot findings AND zero open code-scanning alerts on this head, inspected immediately before the merge action.
+- Keep status current: a PR that changes project status also updates this file's Status line and Next Immediate Action, and any other status doc it makes stale, in the same PR. Evidence before claims.
 
 ## Circle Back
 - Lauren Tan's Dune framework. Parked as a post-Builders item: an architecture rewrite that organizes code around features and typed interfaces, run as a week-three experiment only after the replay layer is proven. Status: not started. Do not start it.
@@ -43,6 +44,7 @@ Open, close, and status hold an exclusive `flock` on `${XDG_RUNTIME_DIR:-/tmp}/t
 A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. For the dashboard, done is a deliberate stop of `noodle-tracefleet.service`: `ExecStopPost` runs `--close http://localhost:3000` only when `SERVICE_RESULT` is `success`. A crash-restart leaves the tab, and the next open navigates that same tab. Closing the window by hand exits Chrome with that window, and the next open starts it again. If the process is still up with no page tabs, the next open creates one. Only programs whose `PATH` puts `ops/bin` first are covered. The noodle unit does that. If neither Chrome binary is on `PATH`, an open fails with `xdg-open: google-chrome-stable or google-chrome not found on PATH`. The unit sets no `DISPLAY` or `WAYLAND_DISPLAY`. The user manager must already have the graphical session environment. Omarchy's uwsm does that.
 
 ## Foundation Sequence (in order)
+Status: done.
 1. mise + pnpm installed and verified.
 2. Aliases cx, cy, Grok confirmed working.
 3. pstack installed from marketplace + potetos-for-everyone (zero-dep fallback).
@@ -61,20 +63,20 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 - Grafana 13 does not bundle the Tempo datasource. `preinstall_disabled` stays true. `ops/bin/tracefleet-observability ensure-plugin` installs catalog plugin `tempo` at the version in `ops/observability/grafana/tempo-plugin.version` (13.5.1) into the state plugins directory when that version is absent. `tracefleet-grafana.service` runs it before `grafana server`. `--uninstall` does not delete state.
 - The replay dashboard's traces panel uses `queryType` `traceId` and a time range of `now-6h` to `now`. `tracefleet-observability verify <trace-id>` posts that stored target to Grafana `/api/ds/query`.
 - `pnpm replay` and the live fixture backend shift captured event times onto the run clock. Relative offsets and parent links stay as recorded.
-- Kill-switch scripts (fleet-stop / fleet-start) bound to Hyprland hotkeys.
+- Kill switch: `systemctl --user stop noodle-tracefleet.service`. The Hyprland fleet-stop / fleet-start hotkeys were dropped (Ryan, 2026-12-10).
 
 ## 15-Day PoC Path
-- Days 1–4: Foundation (steps 1–8).
-- Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone).
+- Days 1–4: Foundation (steps 1–8). Status: done.
+- Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone). Status: done.
 - Days 9–12: otel spine, GenAI and delegation attributes, W3C propagation. Status: the spine replays chief-of-staff → worker from Grok CLI external logs (`packages/otel-spine`, fixture `grok-1.0.100`). Those logs have empty trace and span ids. There is no native span tree to consume. Metrics are not replayed. The enterprise `cursor.*` export is also logs and metrics without trace ids, and it is not wired. A cloud agent could not run `grok`, so a new real capture was not taken. `packages/otel-spine/demo/live-demo.mjs` posts finished spans to `http://127.0.0.1:4319/v1/traces`.
-- Days 13–15: Replay dashboard + 90-second demo video + kill-switch test.
+- Days 13–15: Replay dashboard + 90-second demo video + kill-switch test. Status: dashboard done (#5, 1047bc5), 90-second video done (#9, 1201a62), kill-switch retest done (docs/evidence/milestone-1.md, 2026-12-07). Open: proof of no data loss on stop (statechart model and adversarial review in progress).
 - Grok for Builders application: confirmed submitted as of 2026-12-09 (Ryan).
 
 ### potetos-for-everyone skills to pull in when needed
 - These skills exist in potetos-for-everyone (TheOnlyFusionCube/potetos-for-everyone, main at 79595c9, version 0.1.0) but are not in the repo's committed `.agents/skills`. Pull them in only when a PoC step needs them.
-  - statechart: model the kill switch's stop and drain states, to back the no-data-loss claim.
+  - statechart: in use for the kill switch's stop and drain model (PoC days 13–15 prep), to back the no-data-loss claim.
   - benchmark-checklist and principle-explain-the-number: measure tracing overhead and report the numbers honestly.
-- The two verification skills already committed in `.agents/skills`, create-verification-skill and maintain-verification-skill, differ from the potetos-for-everyone 79595c9 copies. Diff them before PoC days 5–8 (the alias-sync verification loop), and do not swap them blindly.
+- The two verification skills already committed in `.agents/skills`, create-verification-skill and maintain-verification-skill, differ from the potetos-for-everyone 79595c9 copies. Diff them before PoC days 5–8 (the alias-sync verification loop), and do not swap them blindly. Status: not verified (skipped; no record that the diff was done).
 
 ## Bots
 - Tracefleet Lead (this bot): primary project bot; machine work, coding, verification.
@@ -83,10 +85,14 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 - Marketplace first: pstack is already installed. Use Dr Eggbot for new bot specs.
 
 ## Tracefleet Lead owns
-Everything on the Omarchy box; the Git repo once it exists; implementation of foundation and observability layer; evidence for every claim.
+Everything on the Omarchy box; the Git repo (Trace-Fleet/tracefleet); implementation of foundation and observability layer; evidence for every claim.
 
 ## Ryan owns
 Fresh Omarchy install and USB boot; GitHub org/repo creation and access grants; explicit "yes" before any destructive or external action; final personal-bot creation.
 
 ## Next Immediate Action
-Finish the fresh Omarchy install, then confirm mise + pnpm + aliases. Report versions and status.
+1. Roll main onto il00k: fast-forward ~/code/tracefleet from 54c597b to e134aeb and restart the live demo, so #18 (one replay tree from Grok external OTEL logs), #20 (prov `used` links) and #21 (no-prose audit) run live. Needs Ryan's yes.
+2. Take a fresh real Grok capture on il00k to replace the grok-1.0.100 fixture, and record which provenance fields it actually carries (`vcs.ref.head.revision`, `artifact.hash`, a memory record id).
+3. Close or record the remaining days 9–12 gaps: memory ids (the native stream has only `memory_enabled`), skill and file versions (absent in 1.0.100), metrics replay (not replayed), and the enterprise `cursor.*` export (not wired; no trace ids).
+4. Run the live-demo verification skill (#22) against the real stack on il00k, then gate it.
+5. Days 13–15 prep: the kill-switch statechart model and adversarial review, which back the no-data-loss claim.
