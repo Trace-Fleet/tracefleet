@@ -1,9 +1,10 @@
 # Noodle stop
 
-- Noodle 0.1.5 exits 0 when SIGTERM arrives between cycles. `Run` takes `ctx.Done()`, drains, and returns nil.
-- The same signal during a cycle is a hard failure. The cycle context is the signal context, so `exec.CommandContext` SIGKILLs the adapter's `sh -c`. The loop reports `build.brief` / `signal: killed` and exits 1. Exit 1 is not a clean shutdown.
-- `systemctl stop` then stores `Result=exit-code` and `ExecMainStatus=1`. `ExecStopPost` runs, and its `SERVICE_RESULT=success` check does not close the dashboard.
-- `ops/bin/noodle-tracefleet` is the unit main process. `KillMode=mixed` delivers SIGTERM only to that process. The wrapper appends a new `stop-all` and `drain` to `.noodle/control.ndjson` and waits. Noodle finishes the in-flight adapter, then exits 0. A repeated stop needs a new command id; noodle drops ids already present in `control-ack.ndjson`.
-- `TimeoutStopSec=90`. If that cycle does not return, systemd SIGKILLs the cgroup and the unit times out.
-- The unit sets `Environment=NOODLE_NO_BROWSER=1`. Without it, noodle starts dashboard Chrome in the unit cgroup. A stop then kills Chrome's helpers and Chrome dumps core with SIGTRAP. `ExecStopPost` still closes `http://localhost:3000` after a successful stop.
-- A stop that exceeds `TimeoutStopSec` can die before noodle acks `stop-all` and `drain`. The next start drops `tracefleet-stop-all-*` and `tracefleet-drain-*` lines from `control.ndjson` first. Left in place, noodle applies drain and exits 0, and `Restart=on-failure` does not bring the unit back.
+- The unit main process is `ops/bin/noodle-tracefleet`. `KillMode=mixed` sends SIGTERM only to that process. The wrapper appends a new `stop-all` and `drain`, then waits.
+- On that signal the wrapper records each unmerged cook branch at `refs/tracefleet/recovery/<branch>` and recreates `refs/heads/<branch>` if noodle's `git branch -D` removed it. Merged cook branches are not kept.
+- Before `noodle start`, a zero-byte `.noodle/control.ndjson` is removed. A file with commands stays. Pinned noodle 0.1.5 can still rewrite a control file it created itself. The watcher fix is draft poteto/noodle#26, not the v0.1.5 pin.
+- Stop and drain lines are removed at start only when their id is already in `control-ack.ndjson`. An unacked stop stays, and the next start applies it.
+- `ExecStop` runs `systemctl --user disable` without `--now`. `ExecStartPre` runs `systemctl --user enable`. `WantedBy=default.target` still starts an enabled unit at login. A stop stays off until the next explicit start.
+- `ExecStopPost` runs `xdg-open --close http://localhost:3000` for every `SERVICE_RESULT`.
+- A torn control line is still acked by noodle 0.1.5 if that process reads it. The wrapper does not add a newline to a trailing fragment. Accepted until a noodle parser change; forking noodle is larger than the residual risk.
+- Cloud-agent cancel waits until a handoff id exists. The loop's cook runtime is `process`.
