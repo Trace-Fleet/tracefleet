@@ -17,7 +17,7 @@ import {
 import { configuredOtlpEndpoint, createExporter, latestSpanRows, serializeSpan } from "../src/export.js";
 import { publicAttributes } from "../src/identity.js";
 import { chooseResident, liveLimits, pageSpans, spanIsOpen } from "../src/live-bounds.js";
-import { considerTime, createGrokSession, openSpan, openWorkerSpan, traceEnv } from "../src/index.js";
+import { applyProvenance, considerTime, createGrokSession, openSpan, openWorkerSpan, traceEnv } from "../src/index.js";
 import { enclose } from "../src/spans.js";
 import { assertLoopback, assertOutsideRepo, tracefleetStateDir } from "./paths.mjs";
 
@@ -795,6 +795,7 @@ export async function startLive(options = {}) {
     if (run.resource) {
       for (const span of run.spans) span.resource = run.resource;
     }
+    applyProvenance(trackedSpans(run));
   }
 
   async function finish(run, status, message) {

@@ -8,6 +8,7 @@
 - Agent SDK `OTEL_EXPORTER_OTLP_*` spans are a third stream. They are not this export.
 - [agent-otel-kit](https://github.com/s3onghyun/agent-otel-kit) and [hermes-otel](https://github.com/briancaffey/hermes-otel) stay prior art. The collector GenAI normalizer rewrites existing trace attributes. It does not turn these logs into a parented trace. NOTICE.md records that neither tree was copied.
 - Account identity stays off spans and out of committed files.
+- Provenance is usage. A `subagent` span links to tool and skill spans under it, and a tool span links to earlier tool spans with the same `tracefleet.prompt.id`. The link attribute is `tracefleet.prov.relation=used`. `grok_code.tool_decision` is `decision` and `source` only. Content gates become `gen_ai.input.messages_ref`, not copied text. See [docs/provenance-reframe.md](../../docs/provenance-reframe.md).
 - `pnpm live` receives the CLI log stream on `127.0.0.1` and `TRACEFLEET_LOG_PORT`. See [[codebase/live-demo]].
 
 ## Links

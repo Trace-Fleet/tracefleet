@@ -75,7 +75,9 @@ flowchart TD
   replay --> otlp["OTLP HTTP only when TRACEFLEET_OTLP_ENDPOINT is set"]
 ```
 
-Span names and the attributes `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens` follow the GenAI semantic conventions. Delegation and session fields on the spans are `tracefleet.delegated_to`, `tracefleet.delegated_by`, `tracefleet.session.id`, and `tracefleet.prompt.id`.
+Span names and the attributes `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens` follow the GenAI semantic conventions. Delegation and session fields on the spans are `tracefleet.delegated_to`, `tracefleet.delegated_by`, `tracefleet.session.id`, and `tracefleet.prompt.id`. `gen_ai.conversation.id` repeats `tracefleet.session.id`. A skill span also sets `gen_ai.skill.name` beside `tracefleet.skill.name`.
+
+Spans carry a `links` array. A delegation span links to the tool and skill spans under it, and a tool span links to earlier tool spans in the same prompt. The link attribute `tracefleet.prov.relation` is `used`. Prompt and tool text are not copied onto the span. The attribute choice is written up in [docs/provenance-reframe.md](docs/provenance-reframe.md).
 
 ## Local Grafana and Tempo
 

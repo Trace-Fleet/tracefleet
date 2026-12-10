@@ -7,6 +7,7 @@ import { attachGrok } from "./attach.js";
 import { decodeExportLogs } from "./decode-logs.js";
 import { configuredOtlpEndpoint, createExporter } from "./export.js";
 import { publicAttributes } from "./identity.js";
+import { applyProvenance } from "./provenance.js";
 import { createIds, formatChain, formatTree, openSpan } from "./spans.js";
 import { delegatorFromTracestate, parentFromEnv, spanStartFromTracestate, traceEnv } from "./traceparent.js";
 
@@ -72,11 +73,13 @@ export function runWorker(records, { ids, parentEnv = {}, eventTarget } = {}) {
   const list = Array.isArray(records) ? records : [];
   const opened = openWorkerSpan({ ids, parentEnv, sessionId: sessionIdOf(list) });
   const attached = attachGrok(opened.agent, list, opened.ids, eventTarget);
+  const spans = [opened.agent, ...attached.llmSpans, ...attached.toolSpans];
+  applyProvenance(spans);
   return {
     agent: opened.agent,
     llmSpans: attached.llmSpans,
     toolSpans: attached.toolSpans,
-    spans: [opened.agent, ...attached.llmSpans, ...attached.toolSpans],
+    spans,
   };
 }
 
@@ -115,6 +118,7 @@ export function replayRecords(records, {
   delegation.endTimeUnixNano = worker.agent.endTimeUnixNano;
   const resource = publicAttributes(list.find((record) => record.resource)?.resource ?? {});
   const spans = [root, delegation, ...worker.spans];
+  applyProvenance(spans);
   for (const span of spans) span.resource = resource;
   if (exporter) {
     for (const span of spans) exporter.exportSpan(span);
