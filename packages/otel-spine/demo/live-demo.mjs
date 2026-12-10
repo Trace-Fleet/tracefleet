@@ -14,7 +14,7 @@ import {
 } from "../src/index.js";
 import { assertOutsideRepo, tracefleetStateDir } from "./paths.mjs";
 
-const PORT = 4318;
+export const DEFAULT_OTLP_ENDPOINT = "http://127.0.0.1:4319/v1/traces";
 
 const identityKeys = [
   ["user", "email"].join("."),
@@ -57,9 +57,10 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(PORT, "127.0.0.1", resolve);
+    server.listen(0, "127.0.0.1", resolve);
   });
-  console.log(`receiver listening 127.0.0.1:${PORT}`);
+  const logPort = server.address().port;
+  console.log(`receiver listening 127.0.0.1:${logPort}`);
   try {
     const t0 = Date.now();
     const root = openSpan({
@@ -83,7 +84,7 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
       OTEL_LOGS_EXPORTER: "otlp",
       OTEL_METRICS_EXPORTER: "otlp",
       OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf",
-      OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${PORT}`,
+      OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${logPort}`,
     };
     console.log(`chief-of-staff delegates trace=${delegation.traceId} span=${delegation.spanId}`);
     const args = [
@@ -143,7 +144,7 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
     rmSync(join(out, "spans.jsonl"), { force: true });
     const exporter = createExporter({
       jsonlPath: join(out, "spans.jsonl"),
-      otlpEndpoint: `http://127.0.0.1:${PORT}`,
+      otlpEndpoint: DEFAULT_OTLP_ENDPOINT,
     });
     const worker = runWorker(records, { ids, parentEnv: childEnv });
     for (const span of [root, delegation]) {
@@ -157,7 +158,6 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
       exporter.exportSpan(span);
     }
     await exporter.flush();
-    const tracePosts = seen.filter((row) => row.url === "/v1/traces").length;
     const byParent = new Map();
     for (const span of spans) {
       const list = byParent.get(span.parentSpanId ?? "") ?? [];
@@ -178,7 +178,7 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
     walk(root, 0);
     const tree = `trace=${root.traceId}\n${lines.join("\n")}`;
     console.log(tree);
-    console.log(`spans=${spans.length} same_trace=${spans.every((span) => span.traceId === root.traceId)} spans_posted_to_receiver=${tracePosts}`);
+    console.log(`spans=${spans.length} same_trace=${spans.every((span) => span.traceId === root.traceId)} otlp=${DEFAULT_OTLP_ENDPOINT}`);
     writeFileSync(join(out, "tree.txt"), `${tree}\n`);
     writeFileSync(join(out, "idvalues.count"), String(idValues.size));
     writeFileSync(join(out, ".idvalues"), [...idValues].join("\n"), { mode: 0o600 });

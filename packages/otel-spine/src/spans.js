@@ -33,16 +33,38 @@ const SPAN_ATTRIBUTES = {
 
 export function createIds(start = 1) {
   let next = start;
+  const issued = new Set();
+  const reserved = new Set();
+  function blocked(hex) {
+    return issued.has(hex) || reserved.has(hex);
+  }
   function take(width) {
-    const value = next;
-    next += 1;
-    return value.toString(16).padStart(width, "0");
+    let hex;
+    do {
+      const value = next;
+      next += 1;
+      hex = value.toString(16).padStart(width, "0");
+    } while (blocked(hex));
+    issued.add(hex);
+    reserved.delete(hex);
+    return hex;
   }
   return {
     traceId() {
       return take(32);
     },
     spanId() {
+      return take(16);
+    },
+    reserve(id) {
+      if (typeof id === "string" && id.length > 0 && !issued.has(id)) reserved.add(id);
+    },
+    claim(id) {
+      if (typeof id === "string" && id.length > 0 && !issued.has(id)) {
+        issued.add(id);
+        reserved.delete(id);
+        return id;
+      }
       return take(16);
     },
   };
@@ -64,10 +86,11 @@ export function openSpan({
   attributes = {},
   timeUnixNano = null,
   traceState = null,
+  spanId = null,
 }) {
   return {
     traceId: parent?.traceId ?? ids.traceId(),
-    spanId: ids.spanId(),
+    spanId: typeof spanId === "string" && spanId.length > 0 ? spanId : ids.spanId(),
     parentSpanId: parent?.spanId ?? null,
     name: spanName(kind, spec),
     kind,

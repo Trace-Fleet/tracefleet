@@ -245,6 +245,14 @@ function stageFakes(envExtra) {
   return { root, env, homepath };
 }
 
+test("live-demo posts spans to Tempo on 4319", () => {
+  assert.equal(live.DEFAULT_OTLP_ENDPOINT, "http://127.0.0.1:4319/v1/traces");
+  assert.equal(String(live.DEFAULT_OTLP_ENDPOINT).includes("4318"), false);
+  const text = readFileSync(new URL("../demo/live-demo.mjs", import.meta.url), "utf8");
+  assert.equal(text.includes("4318"), false);
+  assert.match(text, /127\.0\.0\.1:4319\/v1\/traces/);
+});
+
 test("live demo does not print process environment values", () => {
   const text = readFileSync(new URL("../demo/live-demo.mjs", import.meta.url), "utf8");
   const logs = [...text.matchAll(/console\.log\((?:`[^`]*`|"[^"]*"|'[^']*')\)/g)].map((match) => match[0]);

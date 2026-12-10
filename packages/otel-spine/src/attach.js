@@ -2,12 +2,24 @@ import { knownProviderFromModel } from "./degrade.js";
 import { publicAttributes } from "./identity.js";
 import { considerTime, enclose, openSpan } from "./spans.js";
 
-const EVENT_TARGET = {
+const SPAN_ID = /^[0-9a-f]{16}$/;
+const TRACE_ID = /^[0-9a-f]{32}$/;
+
+export const EVENT_TARGET = {
   "grok_code.session_start": "agent",
   "grok_code.model_switched": "agent",
   "grok_code.session_end": "agent",
+  "grok_code.permission_mode_changed": "agent",
+  "grok_code.mcp_server_connection": "agent",
+  "grok_code.plugin_loaded": "agent",
+  "grok_code.compaction": "agent",
+  "grok_code.auth": "agent",
+  "grok_code.internal_error": "agent",
+  "grok_code.subagent": "agent",
+  "grok_code.skill_activated": "agent",
   "grok_code.user_prompt": "llm",
   "grok_code.api_request": "llm",
+  "grok_code.api_error": "llm",
   "grok_code.turn_completed": "llm",
   "grok_code.assistant_response": "llm",
   "grok_code.tool_decision": "tool",
@@ -16,12 +28,47 @@ const EVENT_TARGET = {
 
 const USAGE_KEYS = ["input_tokens", "output_tokens", "cost_usd_micros"];
 
-function targetOf(record) {
-  const known = EVENT_TARGET[record.eventName];
+function targetOf(record, eventTarget) {
+  const known = eventTarget[record.eventName];
   if (known) return known;
   if (record.toolUseId) return "tool";
   if (record.promptId) return "llm";
   return "agent";
+}
+
+function usableSpanId(record, envelopeTraceId) {
+  const spanId = record?.spanId;
+  if (typeof spanId !== "string" || !SPAN_ID.test(spanId) || /^0+$/.test(spanId)) return null;
+  const traceId = typeof record.traceId === "string" ? record.traceId : "";
+  if (traceId === "") return spanId;
+  if (TRACE_ID.test(traceId) && traceId === envelopeTraceId) return spanId;
+  return null;
+}
+
+function remember(groups, key, spanId) {
+  const found = groups.get(key) ?? new Set();
+  found.add(spanId);
+  groups.set(key, found);
+}
+
+function operationSpanIds(records, envelopeTraceId, eventTarget = EVENT_TARGET) {
+  const prompts = new Map();
+  const tools = new Map();
+  for (const record of records) {
+    const spanId = usableSpanId(record, envelopeTraceId);
+    if (!spanId) continue;
+    const target = targetOf(record, eventTarget);
+    if (target === "tool" && record.toolUseId) remember(tools, record.toolUseId, spanId);
+    else if (target === "llm" && record.promptId) remember(prompts, record.promptId, spanId);
+  }
+  const hints = new Map();
+  for (const [key, found] of prompts) {
+    if (found.size === 1) hints.set(`llm:${key}`, [...found][0]);
+  }
+  for (const [key, found] of tools) {
+    if (found.size === 1) hints.set(`tool:${key}`, [...found][0]);
+  }
+  return hints;
 }
 
 function addUsage(bucket, attributes) {
@@ -31,11 +78,16 @@ function addUsage(bucket, attributes) {
   }
 }
 
-export function createGrokSession(agent, ids) {
+export function createGrokSession(agent, ids, eventTarget = EVENT_TARGET, hints = null) {
   const llms = new Map();
   const tools = new Map();
   const usage = new Map();
   const seen = new Set();
+
+  function assignSpanId(preferred) {
+    if (typeof ids.claim === "function") return ids.claim(preferred);
+    return ids.spanId();
+  }
 
   function llmFor(record) {
     const promptId = record.promptId;
@@ -45,11 +97,15 @@ export function createGrokSession(agent, ids) {
       ? record.attributes.model
       : "unknown";
     const provider = knownProviderFromModel(model);
+    const preferred = hints
+      ? hints.get(`llm:${promptId}`) ?? null
+      : (targetOf(record, eventTarget) === "llm" ? usableSpanId(record, agent.traceId) : null);
     span = openSpan({
       parent: agent,
       kind: "llm",
       spec: { model },
       ids,
+      spanId: assignSpanId(preferred),
       timeUnixNano: record.timeUnixNano,
       attributes: {
         ...(promptId ? { "tracefleet.prompt.id": promptId } : {}),
@@ -68,11 +124,15 @@ export function createGrokSession(agent, ids) {
     const toolName = typeof record.attributes?.tool_name === "string" && record.attributes.tool_name
       ? record.attributes.tool_name
       : "unknown";
+    const preferred = hints
+      ? hints.get(`tool:${toolUseId}`) ?? null
+      : (targetOf(record, eventTarget) === "tool" ? usableSpanId(record, agent.traceId) : null);
     span = openSpan({
       parent: llmFor(record),
       kind: "tool",
       spec: { toolName, toolCallId: toolUseId },
       ids,
+      spanId: assignSpanId(preferred),
       timeUnixNano: record.timeUnixNano,
       attributes: {
         ...(record.sessionId ? { "tracefleet.session.id": record.sessionId } : {}),
@@ -84,7 +144,7 @@ export function createGrokSession(agent, ids) {
   }
 
   function place(record) {
-    const target = targetOf(record);
+    const target = targetOf(record, eventTarget);
     if (target === "tool" && record.toolUseId) return toolFor(record);
     if ((target === "llm" || target === "tool") && record.promptId) return llmFor(record);
     return agent;
@@ -145,9 +205,11 @@ export function createGrokSession(agent, ids) {
   };
 }
 
-export function attachGrok(agent, records, ids) {
+export function attachGrok(agent, records, ids, eventTarget = EVENT_TARGET) {
   const ordered = [...records].sort((left, right) => (left.sequence ?? 0) - (right.sequence ?? 0));
-  const session = createGrokSession(agent, ids);
+  const hints = operationSpanIds(ordered, agent.traceId, eventTarget);
+  for (const spanId of hints.values()) ids.reserve?.(spanId);
+  const session = createGrokSession(agent, ids, eventTarget, hints);
   for (const record of ordered) session.apply(record);
   return session.finish();
 }

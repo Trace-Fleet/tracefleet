@@ -99,13 +99,15 @@ export function grafanaTraceUrl(traceId) {
 }
 
 function randomIds() {
-  const used = new Set();
+  const issued = new Set();
+  const reserved = new Set();
   function take(bytes) {
     let value = "";
     do {
       value = randomBytes(bytes).toString("hex");
-    } while (used.has(value) || /^0+$/.test(value));
-    used.add(value);
+    } while (issued.has(value) || reserved.has(value) || /^0+$/.test(value));
+    issued.add(value);
+    reserved.delete(value);
     return value;
   }
   return {
@@ -113,6 +115,17 @@ function randomIds() {
       return take(16);
     },
     spanId() {
+      return take(8);
+    },
+    reserve(id) {
+      if (typeof id === "string" && id.length > 0 && !issued.has(id)) reserved.add(id);
+    },
+    claim(id) {
+      if (typeof id === "string" && id.length > 0 && !issued.has(id)) {
+        issued.add(id);
+        reserved.delete(id);
+        return id;
+      }
       return take(8);
     },
   };
