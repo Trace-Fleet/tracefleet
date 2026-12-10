@@ -435,12 +435,130 @@ test("SIGTERM keeps an unmerged cook commit on its branch", async () => {
     launched.child.kill("SIGKILL");
   }
   assert.equal(git(dir, ["rev-parse", "refs/heads/cook-1"]), sha);
-  assert.equal(git(dir, ["rev-parse", "refs/tracefleet/recovery/cook-1"]), sha);
+  assert.notEqual(spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "refs/tracefleet/recovery/cook-1"], { encoding: "utf8" }).status, 0);
   assert.equal(git(dir, ["show", "cook-1:partial-report.md"]), "kept");
   const merged = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "refs/heads/merged-cook"], { encoding: "utf8" });
   assert.notEqual(merged.status, 0);
   const mergedRecovery = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "refs/tracefleet/recovery/merged-cook"], { encoding: "utf8" });
   assert.notEqual(mergedRecovery.status, 0);
+});
+
+function refMissing(dir, ref) {
+  const result = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", ref], { encoding: "utf8" });
+  assert.notEqual(result.status, 0, ref);
+}
+
+function killPid(pid) {
+  if (!pid) return;
+  spawnSync("pkill", ["-KILL", "-P", String(pid)]);
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    return;
+  }
+}
+
+function holdDeletedBranchStub(path) {
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+printf '%s\\n' "$$" > "$runtime/stub.pid"
+printf '%s\\n' start >> "$runtime/cycle.log"
+while true; do
+  if [ -f "$runtime/control.ndjson" ] && grep -q '"action":"stop-all"' "$runtime/control.ndjson" && git rev-parse --verify --quiet refs/tracefleet/recovery/cook-1 >/dev/null 2>&1; then
+    git worktree remove --force ${shQuote(path)}
+    git branch -D cook-1
+    printf '%s\\n' deleted >> "$runtime/cycle.log"
+    while true; do
+      sleep 0.2
+    done
+  fi
+  sleep 0.05
+done
+`;
+}
+
+function mergeThenDeleteStub(path) {
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+printf '%s\\n' start >> "$runtime/cycle.log"
+while true; do
+  if [ -f "$runtime/control.ndjson" ] && grep -q '"action":"stop-all"' "$runtime/control.ndjson"; then
+    git worktree remove --force ${shQuote(path)}
+    git merge --ff-only cook-1
+    git branch -D cook-1
+    printf '%s\\n' deleted >> "$runtime/cycle.log"
+    exit 0
+  fi
+  sleep 0.05
+done
+`;
+}
+
+function cookRepo(dir, cookPath) {
+  git(dir, ["init", "-q", "-b", "master"]);
+  writeFileSync(join(dir, "README"), "init\n");
+  git(dir, ["add", "README"]);
+  git(dir, ["commit", "-qm", "init"]);
+  rmSync(cookPath, { recursive: true, force: true });
+  git(dir, ["worktree", "add", "-q", "-b", "cook-1", cookPath]);
+  writeFileSync(join(cookPath, "partial-report.md"), "kept\n");
+  git(cookPath, ["add", "partial-report.md"]);
+  git(cookPath, ["commit", "-qm", "report"]);
+  return git(cookPath, ["rev-parse", "HEAD"]);
+}
+
+test("the next start restores a cook branch after SIGKILL", async () => {
+  const cookPath = mkdtempSync(join(tmpdir(), "cook-kill-"));
+  const { dir, bin } = project(holdDeletedBranchStub(cookPath));
+  const sha = cookRepo(dir, cookPath);
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  let stubPid = 0;
+  try {
+    await waitFor(() => countLines(logPath, "start") >= 1, 5000);
+    launched.child.kill("SIGTERM");
+    await waitFor(() => countLines(logPath, "deleted") >= 1, 5000);
+    stubPid = Number(readFileSync(join(dir, ".noodle", "stub.pid"), "utf8").trim());
+    launched.child.kill("SIGKILL");
+    await exitCode(launched.child);
+  } finally {
+    launched.child.kill("SIGKILL");
+    killPid(stubPid);
+  }
+  refMissing(dir, "refs/heads/cook-1");
+  assert.equal(git(dir, ["rev-parse", "refs/tracefleet/recovery/cook-1"]), sha);
+  writeExec(join(bin, "noodle"), noteControlStub());
+  const again = spawnLaunch(dir, bin, {});
+  const result = await exitCode(again.child);
+  assert.equal(result.code, 0, again.output().stderr);
+  assert.equal(git(dir, ["rev-parse", "refs/heads/cook-1"]), sha);
+  assert.equal(git(dir, ["show", "cook-1:partial-report.md"]), "kept");
+  refMissing(dir, "refs/tracefleet/recovery/cook-1");
+});
+
+test("a cook commit merged before restore is not put back", async () => {
+  const cookPath = mkdtempSync(join(tmpdir(), "cook-merged-ff-"));
+  const { dir, bin } = project(mergeThenDeleteStub(cookPath));
+  const sha = cookRepo(dir, cookPath);
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  try {
+    await waitFor(() => countLines(logPath, "start") >= 1, 5000);
+    launched.child.kill("SIGTERM");
+    const result = await exitCode(launched.child);
+    assert.equal(result.code, 0, launched.output().stderr);
+    await waitFor(() => countLines(logPath, "deleted") >= 1, 5000);
+  } finally {
+    launched.child.kill("SIGKILL");
+  }
+  git(dir, ["merge-base", "--is-ancestor", sha, "HEAD"]);
+  refMissing(dir, "refs/heads/cook-1");
+  refMissing(dir, "refs/tracefleet/recovery/cook-1");
+  assert.equal(git(dir, ["show", "HEAD:partial-report.md"]), "kept");
 });
 
 test("a cycle that fails on its own still exits non-zero", async () => {

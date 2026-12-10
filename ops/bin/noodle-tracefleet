@@ -54,7 +54,7 @@ preserve_cook_branches() {
   [ -n "$pc_base" ] || return 0
   pc_main=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null || true)
   [ -n "$pc_main" ] || return 0
-  mkdir -p "$runtime" "$preserve_root"
+  mkdir -p "$runtime"
   touch "$runtime/preserve.lock"
   {
     flock 8
@@ -77,8 +77,6 @@ preserve_cook_branches() {
         if git -C "$root" merge-base --is-ancestor "$pc_sha" "$pc_base" >/dev/null 2>&1; then
           return 0
         fi
-        mkdir -p "$(dirname "$preserve_root/$pc_name")"
-        printf '%s\n' "$pc_sha" > "$preserve_root/$pc_name"
         git -C "$root" update-ref "refs/tracefleet/recovery/$pc_name" "$pc_sha" || true
       }
       while IFS= read -r pc_line || [ -n "$pc_line" ]; do
@@ -112,19 +110,32 @@ preserve_cook_branches() {
 }
 
 restore_preserved_branches() {
-  [ -d "$preserve_root" ] || return 0
+  command -v git >/dev/null 2>&1 || return 0
   git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
-  find "$preserve_root" -type f -print | while IFS= read -r pc_file; do
-    pc_name=${pc_file#"$preserve_root"/}
+  git -C "$root" rev-parse --verify HEAD >/dev/null 2>&1 || return 0
+  git -C "$root" for-each-ref --format='%(objectname) %(refname)' refs/tracefleet/recovery | while IFS= read -r pc_row; do
+    pc_sha=${pc_row%% *}
+    pc_ref=${pc_row#* }
+    case "$pc_ref" in
+      refs/tracefleet/recovery/*) pc_name=${pc_ref#refs/tracefleet/recovery/} ;;
+      *) continue ;;
+    esac
     branch_name_ok "$pc_name" || continue
-    pc_sha=$(tr -d '\n' < "$pc_file")
     [ -n "$pc_sha" ] || continue
-    if git -C "$root" rev-parse --verify --quiet "refs/heads/$pc_name" >/dev/null 2>&1; then
+    if git -C "$root" merge-base --is-ancestor "$pc_sha" HEAD >/dev/null 2>&1; then
+      git -C "$root" update-ref -d "$pc_ref" || true
       continue
     fi
-    git -C "$root" update-ref "refs/heads/$pc_name" "$pc_sha" || true
+    if git -C "$root" rev-parse --verify --quiet "refs/heads/$pc_name" >/dev/null 2>&1; then
+      if git -C "$root" merge-base --is-ancestor "$pc_sha" "refs/heads/$pc_name" >/dev/null 2>&1; then
+        git -C "$root" update-ref -d "$pc_ref" || true
+      fi
+      continue
+    fi
+    if git -C "$root" update-ref "refs/heads/$pc_name" "$pc_sha"; then
+      git -C "$root" update-ref -d "$pc_ref" || true
+    fi
   done
-  rm -rf "$preserve_root"
 }
 
 keep_control_line() {
@@ -207,9 +218,9 @@ request_stop() {
   } 9>>"$runtime/control.lock"
 }
 
-preserve_root=$runtime/preserve.$$
 drop_acked_stops
 discard_empty_control
+restore_preserved_branches || true
 trap request_stop TERM INT
 
 mise exec -C "$root" -- noodle start &
