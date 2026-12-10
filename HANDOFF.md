@@ -66,7 +66,7 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 ## 15-Day PoC Path
 - Days 1–4: Foundation (steps 1–8).
 - Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone).
-- Days 9–12: otel spine, GenAI and delegation attributes, W3C propagation. Status: the spine replays chief-of-staff → worker from Grok CLI external logs (`packages/otel-spine`, fixture `grok-1.0.100`). Those logs have empty trace and span ids. There is no native span tree to consume. Metrics are not replayed. The enterprise `cursor.*` export is also logs and metrics without trace ids, and it is not wired. A cloud agent could not run `grok`, so a new real capture was not taken.
+- Days 9–12: otel spine, GenAI and delegation attributes, W3C propagation. Status: the spine replays chief-of-staff → worker from Grok CLI external logs (`packages/otel-spine`, fixture `grok-1.0.100`). Those logs have empty trace and span ids. There is no native span tree to consume. Metrics are not replayed. The enterprise `cursor.*` export is also logs and metrics without trace ids, and it is not wired. A cloud agent could not run `grok`, so a new real capture was not taken. `packages/otel-spine/demo/live-demo.mjs` posts finished spans to `http://127.0.0.1:4319/v1/traces`.
 - Days 13–15: Replay dashboard + 90-second demo video + kill-switch test.
 - Grok for Builders application: confirmed submitted as of 2026-12-09 (Ryan).
 

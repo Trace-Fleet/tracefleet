@@ -114,7 +114,7 @@ node packages/otel-spine/demo/load-spans.mjs /path/to/dir
 
 In the dashboard Trace ID box, enter the trace id that `pnpm replay` printed.
 
-`node packages/otel-spine/demo/live-demo.mjs` is a one-shot `grok` capture. That script binds 127.0.0.1:4318 itself. Tempo's OTLP port is 4319, so the capture does not share Tempo's port.
+`node packages/otel-spine/demo/live-demo.mjs` is a one-shot `grok` capture. It receives Grok's OTLP logs on an ephemeral `127.0.0.1` port and posts the replay spans to `http://127.0.0.1:4319/v1/traces`.
 
 ## Live demo
 
