@@ -241,7 +241,7 @@ Check these. Safety unless marked liveness.
 
 ## Decisions (2026-12-10)
 
-Ryan decided each finding. The TLA+ model in [docs/kill-switch-model/](kill-switch-model/) was not re-run after these fixes. Deploying the fixed unit and wrapper to il00k needs a separate yes.
+Ryan decided each finding. The TLA+ model in [docs/kill-switch-model/](kill-switch-model/) was not re-run after these fixes. Deployed to il00k on 2026-12-10 at 09:21 ET (#25, 2fc0786).
 
 1. Fixed in `bde662f` (`fix(ops): keep an unmerged cook branch when the loop stops`) and `b982330` (`fix(ops): restore cook branches from recovery refs on start`). Tests: `SIGTERM keeps an unmerged cook commit on its branch`, `the next start restores a cook branch after SIGKILL`, `a cook commit merged before restore is not put back`. Noodle still force-removes the worktree. The wrapper stores an unmerged cook commit on `refs/tracefleet/recovery/<branch>`. Start and a normal exit restore `refs/heads/<branch>` when that name is missing and the commit is not an ancestor of HEAD, then delete the recovery ref. A SIGKILL before exit leaves the ref for the next start. A commit already on HEAD drops the ref and does not recreate the branch.
 2. Fixed in `1196c36` (`fix(ops): remove an empty control file before noodle starts`). Test: `an empty control file is removed before noodle starts`. The wrapper deletes a zero-byte `control.ndjson` before exec, which is the next-start failure reproduced on pinned noodle 0.1.5. A process that later creates the file can still overflow inside noodle. That watcher fix is draft [poteto/noodle#26](https://github.com/poteto/noodle/pull/26) and is not in the v0.1.5 pin. il00k did not reproduce the overflow in one 35s attempt.
