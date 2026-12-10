@@ -1,11 +1,11 @@
 # reframe: provenance attributes on tracefleet spans
 
 skill: pstack `/reframe`, followed as written.
-sources read (read-only): Trace-Fleet/tracefleet main `e134aeb` for link and merge status (`packages/otel-spine/src/{spans,export,provenance,replay}.js`, `packages/otel-spine/test/provenance.test.js`, `pnpm replay` on `packages/otel-spine/test/fixtures/grok-1.0.100`). An earlier pass on main `54c597b` read HANDOFF.md, README.md, docs/evidence/milestone-1.md, `packages/otel-spine/src/{spans,replay,attach,export,identity,traceparent,decode-logs}.js`, and `test/privacy.test.js`. PR #18 merged as `01c1e24` (head `064d4ce`). The schema example is on main at `packages/otel-spine/test/fixtures/grok-code-schema-example.json`. The committed scrubbed capture `packages/otel-spine/test/fixtures/grok-1.0.100` was decoded on il00k with the repo's own decoder. Also read: the Grok CLI monitoring guide; OTel GenAI semconv repo at `e008af4` (2026-12-09 10:55 PM ET); OTel spec; W3C PROV-DM; SLSA v1.2; OpenLineage.
+sources read (read-only): Trace-Fleet/tracefleet main `e134aeb` for link and merge status (`packages/otel-spine/src/{spans,export,provenance,replay}.js`, `packages/otel-spine/test/provenance.test.js`, `pnpm replay` on `packages/otel-spine/test/fixtures/grok-1.0.106`). An earlier pass on main `54c597b` read HANDOFF.md, README.md, docs/evidence/milestone-1.md, `packages/otel-spine/src/{spans,replay,attach,export,identity,traceparent,decode-logs}.js`, and `test/privacy.test.js`. PR #18 merged as `01c1e24` (head `064d4ce`). The schema example is on main at `packages/otel-spine/test/fixtures/grok-code-schema-example.json`. The committed scrubbed capture `packages/otel-spine/test/fixtures/grok-1.0.106` (grok 1.0.106, `f5c6f2a85b5a`) was taken on il00k on 2026-12-10 and decoded with the repo's own decoder. It replaces grok-1.0.100. Also read: the Grok CLI monitoring guide; OTel GenAI semconv repo at `e008af4` (2026-12-09 10:55 PM ET); OTel spec; W3C PROV-DM; SLSA v1.2; OpenLineage.
 
 ## what the code records on main `e134aeb`
 
-`pnpm replay` on `packages/otel-spine/test/fixtures/grok-1.0.100` prints five spans. The tree lists parents and span ids. Links are in the JSONL file named on the last line (`jsonl=<temp>/spans.jsonl`).
+`pnpm replay` on `packages/otel-spine/test/fixtures/grok-1.0.106` prints five spans. The tree lists parents and span ids. Links are in the JSONL file named on the last line (`jsonl=<temp>/spans.jsonl`).
 
 ```
 invoke_agent chief-of-staff > subagent worker > invoke_agent worker > chat grok-4.7 > execute_tool run_terminal_command
@@ -73,7 +73,7 @@ That `spanId` is `execute_tool run_terminal_command`. The other four rows have `
 ## not mentioned but should care about
 
 - **no content exists to point at.** the fixture and the default stream have lengths, not text. the provenance PR should be useful with zero content.
-- **grok_code.tool_decision is a permission decision** (`decision=allow`, `source=allowed`), not the model's reason for calling the tool. don't label it "why".
+- **grok_code.tool_decision is a permission decision** (`decision=allow`, `source=config` on the 1.0.106 capture), not the model's reason for calling the tool. don't label it "why".
 - **privacy tests**: `privacy.test.js` fails if committed files contain identity attribute names or email addresses. content gates would add file paths and prompt text; keep scrubbing.
 - **skill kind is unused by replay and attach.** `spans.js` has a skill span kind. `attach.js` keeps `skill_activated` as an event on the worker. This fixture opens no skill span.
 - **exporter**: `export.js` writes `links` from `serializeSpan` (line 36, `serializeLinks` at line 46) and from the OTLP span (line 87). `provenance.test.js:52` checks the JSONL row and the posted OTLP body.

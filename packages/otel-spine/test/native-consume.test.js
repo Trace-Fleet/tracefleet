@@ -14,7 +14,7 @@ const chain = [
   "execute_tool run_terminal_command",
 ];
 const examplePath = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-code-schema-example.json");
-const capturedDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.100");
+const capturedDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.106");
 const envelopeTraceId = "00000000000000000000000000000001";
 const chatSpanId = "aaaaaaaaaaaaaaaa";
 const toolSpanId = "bbbbbbbbbbbbbbbb";
@@ -53,7 +53,7 @@ function withIds(records, traceId, spanFor) {
   }));
 }
 
-test("captured grok 1.0.100 logs have no trace context and replay as one chain", () => {
+test("captured grok 1.0.106 logs have no trace context and replay as one chain", () => {
   const records = loadFixture(capturedDir);
   assert.equal(records.length, 10);
   for (const record of records) {

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createExporter } from "../src/export.js";
 import { loadFixture, replayRecords } from "../src/replay.js";
 
-const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.100");
+const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "grok-1.0.106");
 const records = loadFixture(fixtureDir);
 
 function jsonlPath(name) {
