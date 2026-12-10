@@ -8,13 +8,15 @@ Environment=PATH=%h/code/tracefleet/ops/bin:%h/.local/bin:/usr/local/bin:/usr/bi
 Environment=TZ=America/New_York
 Environment=NOODLE_TODOS_FILE=/dev/null
 Environment=NOODLE_NO_BROWSER=1
+ExecStartPre=/bin/sh -c 'systemctl --user enable noodle-tracefleet.service'
 ExecStartPre=/bin/sh -c 'i=0; while [ "$i" -lt 120 ]; do getent hosts github.com >/dev/null && exit 0; i=$((i+1)); sleep 1; done; exit 1'
 TimeoutStartSec=180
 ExecStart=%h/code/tracefleet/ops/bin/noodle-tracefleet
 KillMode=mixed
 KillSignal=SIGTERM
 TimeoutStopSec=90
-ExecStopPost=/bin/sh -c 'if [ "$$SERVICE_RESULT" = success ]; then exec %h/code/tracefleet/ops/bin/xdg-open --close http://localhost:3000; fi'
+ExecStop=/bin/sh -c 'systemctl --user disable noodle-tracefleet.service'
+ExecStopPost=/bin/sh -c 'exec %h/code/tracefleet/ops/bin/xdg-open --close http://localhost:3000'
 Restart=on-failure
 RestartSec=30
 

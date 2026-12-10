@@ -38,26 +38,166 @@ fi
 runtime=$root/.noodle
 requested=0
 
-drop_stale_stops() {
+branch_name_ok() {
+  case "$1" in
+    "" | *..* | *[!A-Za-z0-9._/-]*)
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+preserve_cook_branches() {
+  command -v git >/dev/null 2>&1 || return 0
+  git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  pc_base=$(git -C "$root" rev-parse --verify HEAD 2>/dev/null || true)
+  [ -n "$pc_base" ] || return 0
+  pc_main=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null || true)
+  [ -n "$pc_main" ] || return 0
+  mkdir -p "$runtime"
+  touch "$runtime/preserve.lock"
+  {
+    flock 8
+    pc_list=$(git -C "$root" worktree list --porcelain 2>/dev/null || true)
+    printf '%s\n' "$pc_list" | {
+      pc_wt=
+      pc_sha=
+      pc_branch=
+      pc_save() {
+        [ -n "$pc_wt" ] || return 0
+        [ -n "$pc_sha" ] || return 0
+        case "$pc_branch" in
+          refs/heads/*) pc_name=${pc_branch#refs/heads/} ;;
+          *) return 0 ;;
+        esac
+        branch_name_ok "$pc_name" || return 0
+        pc_top=$(git -C "$pc_wt" rev-parse --show-toplevel 2>/dev/null || true)
+        [ -n "$pc_top" ] || return 0
+        [ "$pc_top" = "$pc_main" ] && return 0
+        if git -C "$root" merge-base --is-ancestor "$pc_sha" "$pc_base" >/dev/null 2>&1; then
+          return 0
+        fi
+        git -C "$root" update-ref "refs/tracefleet/recovery/$pc_name" "$pc_sha" || true
+      }
+      while IFS= read -r pc_line || [ -n "$pc_line" ]; do
+        case "$pc_line" in
+          worktree\ *)
+            pc_save || true
+            pc_wt=${pc_line#worktree }
+            pc_sha=
+            pc_branch=
+            ;;
+          HEAD\ *)
+            pc_sha=${pc_line#HEAD }
+            ;;
+          branch\ *)
+            pc_branch=${pc_line#branch }
+            ;;
+          "")
+            pc_save || true
+            pc_wt=
+            pc_sha=
+            pc_branch=
+            ;;
+          detached)
+            pc_branch=
+            ;;
+        esac
+      done
+      pc_save || true
+    }
+  } 8>>"$runtime/preserve.lock"
+}
+
+restore_preserved_branches() {
+  command -v git >/dev/null 2>&1 || return 0
+  git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  git -C "$root" rev-parse --verify HEAD >/dev/null 2>&1 || return 0
+  git -C "$root" for-each-ref --format='%(objectname) %(refname)' refs/tracefleet/recovery | while IFS= read -r pc_row; do
+    pc_sha=${pc_row%% *}
+    pc_ref=${pc_row#* }
+    case "$pc_ref" in
+      refs/tracefleet/recovery/*) pc_name=${pc_ref#refs/tracefleet/recovery/} ;;
+      *) continue ;;
+    esac
+    branch_name_ok "$pc_name" || continue
+    [ -n "$pc_sha" ] || continue
+    if git -C "$root" merge-base --is-ancestor "$pc_sha" HEAD >/dev/null 2>&1; then
+      git -C "$root" update-ref -d "$pc_ref" || true
+      continue
+    fi
+    if git -C "$root" rev-parse --verify --quiet "refs/heads/$pc_name" >/dev/null 2>&1; then
+      if git -C "$root" merge-base --is-ancestor "$pc_sha" "refs/heads/$pc_name" >/dev/null 2>&1; then
+        git -C "$root" update-ref -d "$pc_ref" || true
+      fi
+      continue
+    fi
+    if git -C "$root" update-ref "refs/heads/$pc_name" "$pc_sha"; then
+      git -C "$root" update-ref -d "$pc_ref" || true
+    fi
+  done
+}
+
+keep_control_line() {
+  case "$1" in
+    *tracefleet-stop-all-*|*tracefleet-drain-*)
+      cmd_id=$(printf '%s\n' "$1" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | head -n 1)
+      if [ -n "$cmd_id" ] && [ -f "$ackfile" ] && grep -F -q "\"id\":\"$cmd_id\"" "$ackfile"; then
+        return 0
+      fi
+      ;;
+  esac
+  if [ "$2" -eq 1 ]; then
+    printf '%s\n' "$1" >> "$kept"
+  else
+    printf '%s' "$1" >> "$kept"
+  fi
+}
+
+drop_acked_stops() {
   control=$runtime/control.ndjson
+  ackfile=$runtime/control-ack.ndjson
   [ -f "$control" ] || return 0
   mkdir -p "$runtime"
   touch "$runtime/control.lock"
-  tmp=$(mktemp)
+  kept=$(mktemp)
+  complete=$(mktemp)
+  : > "$kept"
   {
     flock 9
+    incomplete=0
+    tail_line=
+    if [ -s "$control" ]; then
+      lastc=$(tail -c 1 "$control" || true)
+      if [ -n "$lastc" ]; then
+        incomplete=1
+      fi
+    fi
+    if [ "$incomplete" -eq 1 ]; then
+      sed '$d' "$control" > "$complete"
+      tail_line=$(tail -n 1 "$control" || true)
+    else
+      cp "$control" "$complete"
+    fi
     while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in
-        *tracefleet-stop-all-*|*tracefleet-drain-*)
-          ;;
-        *)
-          [ -n "$line" ] || continue
-          printf '%s\n' "$line" >> "$tmp"
-          ;;
-      esac
-    done < "$control"
-    mv "$tmp" "$control"
+      [ -n "$line" ] || continue
+      keep_control_line "$line" 1
+    done < "$complete"
+    if [ "$incomplete" -eq 1 ] && [ -n "$tail_line" ]; then
+      keep_control_line "$tail_line" 0
+    fi
+    mv "$kept" "$control"
+    rm -f "$complete"
   } 9>>"$runtime/control.lock"
+}
+
+discard_empty_control() {
+  control=$runtime/control.ndjson
+  [ -f "$control" ] || return 0
+  if [ -s "$control" ]; then
+    return 0
+  fi
+  rm -f "$control"
 }
 
 request_stop() {
@@ -65,6 +205,7 @@ request_stop() {
     return 0
   fi
   requested=1
+  preserve_cook_branches || true
   mkdir -p "$runtime"
   touch "$runtime/control.lock"
   stamp=$(date +%s%N)-$$
@@ -77,11 +218,20 @@ request_stop() {
   } 9>>"$runtime/control.lock"
 }
 
-drop_stale_stops
+drop_acked_stops
+discard_empty_control
+restore_preserved_branches || true
 trap request_stop TERM INT
 
 mise exec -C "$root" -- noodle start &
 child=$!
+(
+  while kill -0 "$child" 2>/dev/null; do
+    preserve_cook_branches || true
+    sleep 0.05
+  done
+) &
+preserver=$!
 status=0
 while kill -0 "$child" 2>/dev/null; do
   if wait "$child"; then
@@ -90,4 +240,6 @@ while kill -0 "$child" 2>/dev/null; do
     status=$?
   fi
 done
+wait "$preserver" || true
+restore_preserved_branches || true
 exit "$status"

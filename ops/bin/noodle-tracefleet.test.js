@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -164,6 +164,59 @@ function countLines(path, line) {
   }
 }
 
+function unitValue(text, key) {
+  const line = text.split("\n").find((item) => item.startsWith(`${key}=`));
+  assert.ok(line, key);
+  return line.slice(key.length + 1);
+}
+
+function runSystemdCommand(command, home, env) {
+  const expanded = command.replaceAll("%h", home).replaceAll("$$", "$");
+  return spawnSync("sh", ["-c", expanded], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${join(home, "bin")}:${process.env.PATH}`,
+      ...env,
+    },
+  });
+}
+
+test("stop disables the unit and start enables it", () => {
+  const text = readFileSync(unitPath, "utf8");
+  assert.match(text, /^WantedBy=default\.target$/m);
+  const enable = text.split("\n").find((line) => line.startsWith("ExecStartPre=") && line.includes("systemctl --user enable noodle-tracefleet.service"));
+  assert.ok(enable);
+  const disable = unitValue(text, "ExecStop");
+  const home = mkdtempSync(join(tmpdir(), "unit-enable-"));
+  const log = join(home, "systemctl.log");
+  mkdirSync(join(home, "bin"));
+  writeExec(join(home, "bin", "systemctl"), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\n`);
+  let ran = runSystemdCommand(enable.slice("ExecStartPre=".length), home, {});
+  assert.equal(ran.status, 0, ran.stderr);
+  ran = runSystemdCommand(disable, home, {});
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(
+    readFileSync(log, "utf8"),
+    "--user enable noodle-tracefleet.service\n--user disable noodle-tracefleet.service\n",
+  );
+});
+
+test("ExecStopPost closes the dashboard on every stop result", () => {
+  const text = readFileSync(unitPath, "utf8");
+  const command = unitValue(text, "ExecStopPost");
+  for (const serviceResult of ["success", "timeout", "exit-code", "signal"]) {
+    const home = mkdtempSync(join(tmpdir(), "stop-post-"));
+    const log = join(home, "close.log");
+    const bin = join(home, "code/tracefleet/ops/bin");
+    mkdirSync(bin, { recursive: true });
+    writeExec(join(bin, "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\n`);
+    const ran = runSystemdCommand(command, home, { SERVICE_RESULT: serviceResult });
+    assert.equal(ran.status, 0, `${serviceResult}\n${ran.stderr}`);
+    assert.equal(readFileSync(log, "utf8").trim(), "--close http://localhost:3000");
+  }
+});
+
 test("the unit stops through the launch wrapper", () => {
   const text = readFileSync(unitPath, "utf8");
   assert.match(text, /^ExecStart=%h\/code\/tracefleet\/ops\/bin\/noodle-tracefleet$/m);
@@ -171,7 +224,7 @@ test("the unit stops through the launch wrapper", () => {
   assert.match(text, /^KillSignal=SIGTERM$/m);
   assert.match(text, /^TimeoutStopSec=90$/m);
   assert.match(text, /^Environment=NOODLE_NO_BROWSER=1$/m);
-  assert.match(text, /ExecStopPost=\/bin\/sh -c 'if \[ "\$\$SERVICE_RESULT" = success \]; then exec %h\/code\/tracefleet\/ops\/bin\/xdg-open --close http:\/\/localhost:3000; fi'/);
+  assert.match(text, /ExecStopPost=\/bin\/sh -c 'exec %h\/code\/tracefleet\/ops\/bin\/xdg-open --close http:\/\/localhost:3000'/);
   assert.doesNotMatch(text, /SuccessExitStatus/);
   assert.doesNotMatch(text, /noodle start/);
 });
@@ -204,7 +257,7 @@ test("SIGTERM during a cycle exits 0 and leaves state", async () => {
   assert.equal(readFileSync(join(dir, ".noodle", "marker.json"), "utf8"), marker);
 });
 
-test("an unacked stop does not drain the next start", async () => {
+test("an unacked stop remains for the next start", async () => {
   const { dir, bin } = project(holdStub());
   const control = join(dir, ".noodle", "control.ndjson");
   writeFileSync(control, [
@@ -216,11 +269,42 @@ test("an unacked stop does not drain the next start", async () => {
   const launched = spawnLaunch(dir, bin, {});
   const logPath = join(dir, ".noodle", "cycle.log");
   try {
+    const result = await exitCode(launched.child);
+    assert.equal(result.code, 0, launched.output().stderr);
+    const pending = readFileSync(control, "utf8");
+    assert.match(pending, /keep-pause/);
+    assert.match(pending, /tracefleet-drain-stale/);
+    assert.match(pending, /tracefleet-stop-all-stale/);
+    assert.equal(countLines(logPath, "drained"), 1);
+    assert.equal(countLines(logPath, "signaled"), 0);
+  } finally {
+    launched.child.kill("SIGKILL");
+  }
+});
+
+test("an acked stop is not applied again on the next start", async () => {
+  const { dir, bin } = project(holdStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  writeFileSync(control, [
+    '{"id":"tracefleet-stop-all-stale","action":"stop-all"}',
+    '{"id":"tracefleet-drain-stale","action":"drain"}',
+    '{"id":"keep-pause","action":"pause"}',
+    "",
+  ].join("\n"));
+  writeFileSync(join(dir, ".noodle", "control-ack.ndjson"), [
+    '{"id":"tracefleet-stop-all-stale","action":"stop-all","status":"ok"}',
+    '{"id":"tracefleet-drain-stale","action":"drain","status":"ok"}',
+    "",
+  ].join("\n"));
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  try {
     await waitFor(() => countLines(logPath, "start") >= 1, 5000);
     const pending = readFileSync(control, "utf8");
     assert.match(pending, /keep-pause/);
     assert.doesNotMatch(pending, /tracefleet-drain-stale/);
     assert.doesNotMatch(pending, /tracefleet-stop-all-stale/);
+    assert.equal(countLines(logPath, "drained"), 0);
     launched.child.kill("SIGTERM");
     const result = await exitCode(launched.child);
     assert.equal(result.code, 0, launched.output().stderr);
@@ -229,6 +313,252 @@ test("an unacked stop does not drain the next start", async () => {
   } finally {
     launched.child.kill("SIGKILL");
   }
+});
+
+test("a torn control tail is not completed before noodle starts", async () => {
+  const { dir, bin } = project(noteControlStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  const body = '{"id":"keep-pause","action":"pause"}\n{"id":"tracefleet-stop-all-torn","action":"stop-al"';
+  writeFileSync(control, body);
+  const launched = spawnLaunch(dir, bin, {});
+  const result = await exitCode(launched.child);
+  assert.equal(result.code, 0, launched.output().stderr);
+  assert.equal(readFileSync(control, "utf8"), body);
+});
+
+function git(dir, args) {
+  const hidden = "hidden-value";
+  const mailKey = ["user", "email"].join(".");
+  const result = spawnSync("git", [
+    "-C",
+    dir,
+    "-c",
+    `${mailKey}=${hidden}`,
+    "-c",
+    `user.name=${hidden}`,
+    "-c",
+    "commit.gpgsign=false",
+    ...args,
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 0, `${args.join(" ")}\n${result.stderr}`);
+  return result.stdout.trim();
+}
+
+function shQuote(value) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function deleteCookStub(paths) {
+  const removals = paths.map((path) => `git worktree remove --force ${shQuote(path)}`).join("\n    ");
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+printf '%s\\n' start >> "$runtime/cycle.log"
+while true; do
+  if [ -f "$runtime/control.ndjson" ] && grep -q '"action":"stop-all"' "$runtime/control.ndjson"; then
+    ${removals}
+    git branch -D cook-1
+    git branch -D merged-cook
+    printf '%s\\n' deleted >> "$runtime/cycle.log"
+    exit 0
+  fi
+  sleep 0.05
+done
+`;
+}
+
+function noteControlStub() {
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+if [ -f "$runtime/control.ndjson" ]; then
+  printf '%s\\n' present >> "$runtime/cycle.log"
+else
+  printf '%s\\n' absent >> "$runtime/cycle.log"
+fi
+exit 0
+`;
+}
+
+test("an empty control file is removed before noodle starts", async () => {
+  const { dir, bin } = project(noteControlStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  writeFileSync(control, "");
+  const launched = spawnLaunch(dir, bin, {});
+  const result = await exitCode(launched.child);
+  assert.equal(result.code, 0, launched.output().stderr);
+  const logPath = join(dir, ".noodle", "cycle.log");
+  assert.equal(countLines(logPath, "absent"), 1);
+  assert.equal(countLines(logPath, "present"), 0);
+});
+
+test("a control command is still present when noodle starts", async () => {
+  const { dir, bin } = project(noteControlStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  writeFileSync(control, '{"id":"keep-pause","action":"pause"}\n');
+  const launched = spawnLaunch(dir, bin, {});
+  const result = await exitCode(launched.child);
+  assert.equal(result.code, 0, launched.output().stderr);
+  const logPath = join(dir, ".noodle", "cycle.log");
+  assert.equal(countLines(logPath, "present"), 1);
+  assert.match(readFileSync(control, "utf8"), /keep-pause/);
+});
+
+test("SIGTERM keeps an unmerged cook commit on its branch", async () => {
+  const cookPath = mkdtempSync(join(tmpdir(), "cook-branch-"));
+  const mergedPath = mkdtempSync(join(tmpdir(), "cook-merged-"));
+  const { dir, bin } = project(deleteCookStub([cookPath, mergedPath]));
+  git(dir, ["init", "-q", "-b", "master"]);
+  writeFileSync(join(dir, "README"), "init\n");
+  git(dir, ["add", "README"]);
+  git(dir, ["commit", "-qm", "init"]);
+  rmSync(cookPath, { recursive: true, force: true });
+  git(dir, ["worktree", "add", "-q", "-b", "cook-1", cookPath]);
+  writeFileSync(join(cookPath, "partial-report.md"), "kept\n");
+  git(cookPath, ["add", "partial-report.md"]);
+  git(cookPath, ["commit", "-qm", "report"]);
+  const sha = git(cookPath, ["rev-parse", "HEAD"]);
+  rmSync(mergedPath, { recursive: true, force: true });
+  git(dir, ["worktree", "add", "-q", "-b", "merged-cook", mergedPath]);
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  try {
+    await waitFor(() => countLines(logPath, "start") >= 1, 5000);
+    launched.child.kill("SIGTERM");
+    const result = await exitCode(launched.child);
+    assert.equal(result.signal, null);
+    assert.equal(result.code, 0, launched.output().stderr);
+    await waitFor(() => countLines(logPath, "deleted") >= 1, 5000);
+  } finally {
+    launched.child.kill("SIGKILL");
+  }
+  assert.equal(git(dir, ["rev-parse", "refs/heads/cook-1"]), sha);
+  assert.notEqual(spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "refs/tracefleet/recovery/cook-1"], { encoding: "utf8" }).status, 0);
+  assert.equal(git(dir, ["show", "cook-1:partial-report.md"]), "kept");
+  const merged = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "refs/heads/merged-cook"], { encoding: "utf8" });
+  assert.notEqual(merged.status, 0);
+  const mergedRecovery = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "refs/tracefleet/recovery/merged-cook"], { encoding: "utf8" });
+  assert.notEqual(mergedRecovery.status, 0);
+});
+
+function refMissing(dir, ref) {
+  const result = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", ref], { encoding: "utf8" });
+  assert.notEqual(result.status, 0, ref);
+}
+
+function killPid(pid) {
+  if (!pid) return;
+  spawnSync("pkill", ["-KILL", "-P", String(pid)]);
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    return;
+  }
+}
+
+function holdDeletedBranchStub(path) {
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+printf '%s\\n' "$$" > "$runtime/stub.pid"
+printf '%s\\n' start >> "$runtime/cycle.log"
+while true; do
+  if [ -f "$runtime/control.ndjson" ] && grep -q '"action":"stop-all"' "$runtime/control.ndjson" && git rev-parse --verify --quiet refs/tracefleet/recovery/cook-1 >/dev/null 2>&1; then
+    git worktree remove --force ${shQuote(path)}
+    git branch -D cook-1
+    printf '%s\\n' deleted >> "$runtime/cycle.log"
+    while true; do
+      sleep 0.2
+    done
+  fi
+  sleep 0.05
+done
+`;
+}
+
+function mergeThenDeleteStub(path) {
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+printf '%s\\n' start >> "$runtime/cycle.log"
+while true; do
+  if [ -f "$runtime/control.ndjson" ] && grep -q '"action":"stop-all"' "$runtime/control.ndjson"; then
+    git worktree remove --force ${shQuote(path)}
+    git merge --ff-only cook-1
+    git branch -D cook-1
+    printf '%s\\n' deleted >> "$runtime/cycle.log"
+    exit 0
+  fi
+  sleep 0.05
+done
+`;
+}
+
+function cookRepo(dir, cookPath) {
+  git(dir, ["init", "-q", "-b", "master"]);
+  writeFileSync(join(dir, "README"), "init\n");
+  git(dir, ["add", "README"]);
+  git(dir, ["commit", "-qm", "init"]);
+  rmSync(cookPath, { recursive: true, force: true });
+  git(dir, ["worktree", "add", "-q", "-b", "cook-1", cookPath]);
+  writeFileSync(join(cookPath, "partial-report.md"), "kept\n");
+  git(cookPath, ["add", "partial-report.md"]);
+  git(cookPath, ["commit", "-qm", "report"]);
+  return git(cookPath, ["rev-parse", "HEAD"]);
+}
+
+test("the next start restores a cook branch after SIGKILL", async () => {
+  const cookPath = mkdtempSync(join(tmpdir(), "cook-kill-"));
+  const { dir, bin } = project(holdDeletedBranchStub(cookPath));
+  const sha = cookRepo(dir, cookPath);
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  let stubPid = 0;
+  try {
+    await waitFor(() => countLines(logPath, "start") >= 1, 5000);
+    launched.child.kill("SIGTERM");
+    await waitFor(() => countLines(logPath, "deleted") >= 1, 5000);
+    stubPid = Number(readFileSync(join(dir, ".noodle", "stub.pid"), "utf8").trim());
+    launched.child.kill("SIGKILL");
+    await exitCode(launched.child);
+  } finally {
+    launched.child.kill("SIGKILL");
+    killPid(stubPid);
+  }
+  refMissing(dir, "refs/heads/cook-1");
+  assert.equal(git(dir, ["rev-parse", "refs/tracefleet/recovery/cook-1"]), sha);
+  writeExec(join(bin, "noodle"), noteControlStub());
+  const again = spawnLaunch(dir, bin, {});
+  const result = await exitCode(again.child);
+  assert.equal(result.code, 0, again.output().stderr);
+  assert.equal(git(dir, ["rev-parse", "refs/heads/cook-1"]), sha);
+  assert.equal(git(dir, ["show", "cook-1:partial-report.md"]), "kept");
+  refMissing(dir, "refs/tracefleet/recovery/cook-1");
+});
+
+test("a cook commit merged before restore is not put back", async () => {
+  const cookPath = mkdtempSync(join(tmpdir(), "cook-merged-ff-"));
+  const { dir, bin } = project(mergeThenDeleteStub(cookPath));
+  const sha = cookRepo(dir, cookPath);
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  try {
+    await waitFor(() => countLines(logPath, "start") >= 1, 5000);
+    launched.child.kill("SIGTERM");
+    const result = await exitCode(launched.child);
+    assert.equal(result.code, 0, launched.output().stderr);
+    await waitFor(() => countLines(logPath, "deleted") >= 1, 5000);
+  } finally {
+    launched.child.kill("SIGKILL");
+  }
+  git(dir, ["merge-base", "--is-ancestor", sha, "HEAD"]);
+  refMissing(dir, "refs/heads/cook-1");
+  refMissing(dir, "refs/tracefleet/recovery/cook-1");
+  assert.equal(git(dir, ["show", "HEAD:partial-report.md"]), "kept");
 });
 
 test("a cycle that fails on its own still exits non-zero", async () => {
