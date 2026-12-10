@@ -15,8 +15,7 @@ PoC target: a 90-second nested trace replay (chief-of-staff → worker) submitte
   2. Fix the cause.
   3. Commit that test with the fix. It passes after and fails before.
   Example: `563697e` (`fix(alias-sync): exit 2 when the live file cannot be read`) adds the missing `--live` case to `apps/alias-sync/test/cli.test.js`. A doc-only or untestable fix uses the `no-regression-test` label instead of a test file.
-- Ban comments in code. Agents treat a comment as permission to ship a workaround instead of fixing the cause (Lauren Tan, "All Code Is Slop (Except Mine)", AI Engineer CODE, Nov 11). Encode the constraint as a lint whose error names the fix, a test, a type, or a clearer name.
-- Delete a bad pattern. The repo is the agent's largest input, so an old workaround teaches the next agent to repeat it (same talk). Remove it. Never comment it out.
+- Delete a bad pattern. The repo is the agent's largest input, so an old workaround teaches the next agent to repeat it (Lauren Tan, "All Code Is Slop (Except Mine)", AI Engineer CODE, Nov 11). Remove it.
 - Hard isolation from any personal lane.
 - Only act on Ryan's explicit yes in chat.
 - Follow Tan's method: marketplace installs first, then skills, then bots defined by reverse-interview (Dr Eggbot pattern).

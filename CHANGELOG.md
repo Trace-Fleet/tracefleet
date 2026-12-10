@@ -28,6 +28,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Fixed
 
+- `packages/otel-spine/demo/live-demo.mjs` binds an ephemeral loopback port for the one-shot grok log receiver.
 - Grafana's Tempo datasource is installed as catalog plugin 13.5.1 before Grafana starts. The replay dashboard queries by trace id over the last 6 hours, and fixture spans are shifted onto the run clock.
 - `xdg-open` keeps the opened tab, its fragment, and one lock (`79bbd3f`).
 - Replay span ids stay unique across a spawned worker, and the JSONL file is created with mode `0600` (`181ecba`).

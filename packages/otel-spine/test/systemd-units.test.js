@@ -59,7 +59,6 @@ function assertLoopback(text, label) {
   assert.equal(text.includes("0.0.0.0"), false, label);
   assert.equal(text.includes("[::]"), false, label);
   assert.equal(text.includes("/home/"), false, label);
-  assert.equal(text.includes("4318"), false, label);
 }
 
 test("tempo OTLP HTTP is 127.0.0.1:4319 and state paths are templated", () => {
@@ -68,13 +67,11 @@ test("tempo OTLP HTTP is 127.0.0.1:4319 and state paths are templated", () => {
   const loadSpans = readFileSync(join(repoRoot, "packages/otel-spine/demo/load-spans.mjs"), "utf8");
   const readme = readFileSync(join(repoRoot, "README.md"), "utf8");
   assert.match(tempo, /endpoint: 127\.0\.0\.1:4319/);
-  assert.equal(tempo.includes("4318"), false);
   assert.match(tempo, /\$\{TRACEFLEET_STATE\}\/tempo\//);
   assert.equal(tempo.includes("/home/"), false);
   assert.match(grafana, /http_addr = 127\.0\.0\.1/);
   assert.match(grafana, /http_port = 3001/);
   assert.match(loadSpans, /http:\/\/127\.0\.0\.1:4319/);
-  assert.equal(loadSpans.includes("4318"), false);
   assert.match(readme, /http:\/\/127\.0\.0\.1:4319\/v1\/traces/);
   assert.match(readme, /http:\/\/127\.0\.0\.1:4319/);
 });

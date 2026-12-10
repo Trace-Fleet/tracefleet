@@ -102,7 +102,7 @@ Grafana listens on http://127.0.0.1:3001 with anonymous access and the Viewer ro
 http://127.0.0.1:3001/d/tracefleet-replay/tracefleet-replay
 ```
 
-Tempo HTTP is http://127.0.0.1:3200. gRPC is 127.0.0.1:9095. OTLP HTTP is 127.0.0.1:4319. Tempo does not listen on 4318.
+Tempo HTTP is http://127.0.0.1:3200. gRPC is 127.0.0.1:9095. OTLP HTTP is 127.0.0.1:4319.
 
 [`ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json`](ops/observability/grafana/provisioning/dashboards/tracefleet-replay.json) sets the Trace ID box to `c00182b3d004fe45633de82a97d9b21e`. Its text panel records that run: five spans, root duration 8148ms, from a headless grok run on 2026-12-06. The traces panel sends that id with `queryType` `traceId`. The dashboard time range is `now-6h` to `now`, so a trace that just finished is inside the window. The December 6 sample id is outside that window until you widen the picker. Tempo stays empty until a client posts spans. This repository does not include that run's `spans.jsonl`.
 
@@ -128,7 +128,7 @@ Type a prompt and press Run. The page opens a chief-of-staff span, hands the wor
 
 `invoke_agent chief-of-staff` > `subagent worker` > `invoke_agent worker` > `chat` > `execute_tool`
 
-`fixture` replays `packages/otel-spine/test/fixtures/grok-1.0.100` and does not call a model. Event gaps follow that capture's timestamps (a single gap is capped at 10 seconds). `grok` spawns the CLI headless, the same way `live-demo.mjs` does, and streams its stdout. The log receiver binds `127.0.0.1` and `TRACEFLEET_LOG_PORT`, or an ephemeral port when that variable is unset. It does not use `4318`. Tempo listens for OTLP HTTP on `127.0.0.1:4319`, so the page and Tempo can both stay up.
+`fixture` replays `packages/otel-spine/test/fixtures/grok-1.0.100` and does not call a model. Event gaps follow that capture's timestamps (a single gap is capped at 10 seconds). `grok` spawns the CLI headless, the same way `live-demo.mjs` does, and streams its stdout. The log receiver binds `127.0.0.1` and `TRACEFLEET_LOG_PORT`, or an ephemeral port when that variable is unset. Tempo listens for OTLP HTTP on `127.0.0.1:4319`, so the page and Tempo can both stay up.
 
 ```sh
 pnpm live

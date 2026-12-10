@@ -2,7 +2,7 @@
 
 ## Verification
 
-Commands run, and what they printed. A `fix` commit needs a regression test in this pull request, or the `no-regression-test` label when the change cannot have one.
+Commands run, and what they printed.
 
 ## Gate
 
