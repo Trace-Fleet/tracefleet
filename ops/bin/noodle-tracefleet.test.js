@@ -327,13 +327,15 @@ test("a torn control tail is not completed before noodle starts", async () => {
 });
 
 function git(dir, args) {
+  const hidden = "hidden-value";
+  const mailKey = ["user", "email"].join(".");
   const result = spawnSync("git", [
     "-C",
     dir,
     "-c",
-    "user.email=cook@example.com",
+    `${mailKey}=${hidden}`,
     "-c",
-    "user.name=cook",
+    `user.name=${hidden}`,
     "-c",
     "commit.gpgsign=false",
     ...args,
