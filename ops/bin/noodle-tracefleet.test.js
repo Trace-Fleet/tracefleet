@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -458,6 +458,68 @@ function killPid(pid) {
   }
 }
 
+function processFields(pid) {
+  const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+  const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
+  return { state: rest[0], ppid: Number(rest[1]), pgid: Number(rest[2]) };
+}
+
+function running(pid) {
+  try {
+    const { state } = processFields(pid);
+    return state !== "Z" && state !== "X";
+  } catch {
+    return false;
+  }
+}
+
+function stopGroup(pid) {
+  if (!pid) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    return;
+  }
+}
+
+function adoptPidStub() {
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+snapshot="$runtime/adopted.pids"
+: > "$snapshot"
+if [ -d "$runtime/sessions" ]; then
+  for process_file in "$runtime/sessions"/*/process.json; do
+    [ -f "$process_file" ] || continue
+    pid=$(sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\\([0-9][0-9]*\\).*/\\1/p' "$process_file" | head -n 1)
+    if [ -n "$pid" ]; then
+      printf '%s\\n' "$pid" >> "$snapshot"
+    fi
+  done
+fi
+printf '%s\\n' start >> "$runtime/cycle.log"
+while true; do
+  if [ -f "$runtime/control.ndjson" ] && grep -q '"action":"stop-all"' "$runtime/control.ndjson"; then
+    while IFS= read -r pid || [ -n "$pid" ]; do
+      [ -n "$pid" ] || continue
+      python3 -c 'import os, signal, sys; os.kill(-os.getpgid(int(sys.argv[1])), signal.SIGTERM)' "$pid"
+    done < "$snapshot"
+    printf '%s\\n' stopped >> "$runtime/cycle.log"
+    exit 0
+  fi
+  sleep 0.05
+done
+`;
+}
+
+function startBystander(pidFile) {
+  const command = `sleep 300 & printf '%s\\n' "$!" > ${shQuote(pidFile)}; while true; do sleep 30; done`;
+  const leader = spawn("sh", ["-c", command], { detached: true, stdio: "ignore" });
+  leader.unref();
+  return leader;
+}
+
 function holdDeletedBranchStub(path) {
   return `#!/bin/sh
 set -eu
@@ -629,4 +691,59 @@ edit = "/bin/true"
   assert.equal((ack.match(/"action":"drain","status":"ok"/g) || []).length, 2);
   assert.equal((ack.match(/"action":"stop-all","status":"ok"/g) || []).length, 2);
   assert.equal(countLines(receipt, "start"), countLines(receipt, "done"));
+});
+
+test("a bystander group survives when process.json names its non-leader", { timeout: 10000 }, async () => {
+  const { dir, bin } = project(adoptPidStub());
+  const session = join(dir, ".noodle", "sessions", "stale");
+  mkdirSync(session, { recursive: true });
+  const meta = '{"status":"running"}\n';
+  const sessionLog = "kept\n";
+  writeFileSync(join(session, "meta.json"), meta);
+  writeFileSync(join(session, "session.log"), sessionLog);
+  const processPath = join(session, "process.json");
+  const memberFile = join(dir, "member.pid");
+  const leader = startBystander(memberFile);
+  let launched = null;
+  try {
+    await waitFor(() => {
+      try {
+        const pid = Number(readFileSync(memberFile, "utf8").trim());
+        return pid > 0 && running(pid);
+      } catch {
+        return false;
+      }
+    }, 5000);
+    const member = Number(readFileSync(memberFile, "utf8").trim());
+    const memberFields = processFields(member);
+    const leaderFields = processFields(leader.pid);
+    assert.notEqual(member, leader.pid);
+    assert.equal(memberFields.pgid, leader.pid);
+    assert.equal(leaderFields.pgid, leader.pid);
+    assert.equal(leaderFields.ppid, process.pid);
+    assert.equal(leaderFields.state, "S");
+    writeFileSync(processPath, `{"pid":${member}}\n`);
+    launched = spawnLaunch(dir, bin, {});
+    const logPath = join(dir, ".noodle", "cycle.log");
+    try {
+      await waitFor(() => countLines(logPath, "start") >= 1, 5000);
+    } catch (err) {
+      throw new Error(`${err.message}\n${launched.output().stderr}`);
+    }
+    const goneAfterStart = !existsSync(processPath);
+    launched.child.kill("SIGTERM");
+    const result = await exitCode(launched.child);
+    assert.equal(result.signal, null);
+    assert.equal(result.code, 0, launched.output().stderr);
+    assert.equal(running(leader.pid), true, "leader");
+    assert.equal(running(member), true, "non-leader");
+    assert.equal(processFields(member).pgid, leader.pid);
+    assert.equal(goneAfterStart, true, "process.json");
+    assert.equal(readFileSync(join(session, "meta.json"), "utf8"), meta);
+    assert.equal(readFileSync(join(session, "session.log"), "utf8"), sessionLog);
+    assert.equal(readFileSync(join(dir, ".noodle", "marker.json"), "utf8"), marker);
+  } finally {
+    if (launched) launched.child.kill("SIGKILL");
+    stopGroup(leader.pid);
+  }
 });

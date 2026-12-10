@@ -200,6 +200,14 @@ discard_empty_control() {
   rm -f "$control"
 }
 
+discard_session_pids() {
+  [ -d "$runtime/sessions" ] || return 0
+  for process_file in "$runtime/sessions"/*/process.json; do
+    [ -f "$process_file" ] || continue
+    rm -f -- "$process_file"
+  done
+}
+
 request_stop() {
   if [ "$requested" -eq 1 ]; then
     return 0
@@ -220,6 +228,7 @@ request_stop() {
 
 drop_acked_stops
 discard_empty_control
+discard_session_pids
 restore_preserved_branches || true
 trap request_stop TERM INT
 
