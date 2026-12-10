@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -146,4 +147,78 @@ test("the recorded fixture replay passes", () => {
   assert.match(result.stdout, /grafana=http:\/\/127\.0\.0\.1:3001\/d\/tracefleet-replay\?var-traceId=[0-9a-f]{32}/);
   const saved = readFileSync(join(dir, "evidence.txt"), "utf8");
   assert.match(saved, /result=PASS/);
+});
+
+const RUN_BODY = '{"prompt":"reply with exactly: done","backend":"fixture"}';
+
+function listen(port, onRequest) {
+  const server = createServer(onRequest);
+  return new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => resolve(server));
+  });
+}
+
+function closeServer(server) {
+  if (!server) return Promise.resolve();
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+test("a tempo timeout still prints the trace id from the live post", async () => {
+  const posted = "cd".repeat(16);
+  let seen = "";
+  let live;
+  let tempo;
+  try {
+    live = await listen(8790, async (req, res) => {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      seen = Buffer.concat(chunks).toString("utf8");
+      if (req.method !== "POST" || req.url !== "/runs" || seen !== RUN_BODY) {
+        res.writeHead(400, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "bad request" }));
+        return;
+      }
+      res.writeHead(202, { "content-type": "application/json" });
+      res.end(JSON.stringify({ runId: "11".repeat(8), traceId: posted, backend: "fixture" }));
+    });
+    tempo = await listen(3200, (req, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+    const dir = mkdtempSync(join(tmpdir(), "verify-live-demo-timeout-"));
+    const result = await new Promise((resolve) => {
+      const child = spawn(process.execPath, [checker], {
+        cwd: repo,
+        env: {
+          ...process.env,
+          TRACEFLEET_VERIFY_EVID: dir,
+          TRACEFLEET_VERIFY_POLL_MS: "400",
+          TRACEFLEET_OTLP_ENDPOINT: "",
+        },
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+      child.on("close", (status) => resolve({ status, stdout, stderr }));
+    });
+    const output = `${result.stdout}\n${result.stderr}`;
+    assert.equal(seen, RUN_BODY, output);
+    assert.notEqual(result.status, 0, output);
+    assert.match(output, new RegExp(`^trace=${posted}$`, "m"));
+    assert.match(output, new RegExp(`grafana=http://127\\.0\\.0\\.1:3001/d/tracefleet-replay\\?var-traceId=${posted}`));
+    assert.match(output, /result=FAIL/);
+    assert.match(output, /tempo poll timed out before 5 spans/);
+    assert.equal(output.includes("trace=-"), false);
+  } finally {
+    await closeServer(live);
+    await closeServer(tempo);
+  }
 });

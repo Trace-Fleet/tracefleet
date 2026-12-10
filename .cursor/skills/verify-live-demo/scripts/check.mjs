@@ -203,11 +203,16 @@ function usedCount(spans) {
   return count;
 }
 
-function assess(spans) {
+function hexTraceId(value) {
+  return typeof value === "string" && /^[0-9a-f]{32}$/.test(value) ? value : null;
+}
+
+function assess(spans, knownTraceId = null) {
   const failures = [];
   const ids = [...new Set(spans.map((span) => span.traceId).filter(Boolean))];
-  const traceId = ids.length === 1 ? ids[0] : null;
-  if (spans.length > 0 && !traceId) failures.push("spans do not share one trace id");
+  const fromSpans = ids.length === 1 ? ids[0] : null;
+  const traceId = fromSpans ?? hexTraceId(knownTraceId);
+  if (spans.length > 0 && !fromSpans) failures.push("spans do not share one trace id");
   if (spans.length !== 5) failures.push(`span count ${spans.length}, expected 5`);
   const names = chainNames(spans);
   if (!names || names.join(" > ") !== EXPECTED_TEXT) {
@@ -246,8 +251,8 @@ function evidenceDir() {
   return join("/tmp/verify-live-demo", stamp);
 }
 
-function finish(spans, extra, raw) {
-  const assessment = assess(spans);
+function finish(spans, extra, raw, knownTraceId = null) {
+  const assessment = assess(spans, knownTraceId);
   const failures = [...extra, ...assessment.failures];
   const block = render(assessment, failures);
   const dir = evidenceDir();
@@ -333,9 +338,17 @@ async function postRun() {
   return body.traceId;
 }
 
+function pollBudgetMs() {
+  const raw = process.env.TRACEFLEET_VERIFY_POLL_MS;
+  if (typeof raw !== "string" || !/^\d+$/.test(raw.trim())) return POLL_BUDGET_MS;
+  const n = Number(raw.trim());
+  if (n < POLL_MS || n > POLL_BUDGET_MS) return POLL_BUDGET_MS;
+  return n;
+}
+
 async function pollTempo(traceId) {
   const url = `${TEMPO_TRACE}/${traceId}`;
-  const deadline = Date.now() + POLL_BUDGET_MS;
+  const deadline = Date.now() + pollBudgetMs();
   let last = { spans: [], raw: "" };
   while (true) {
     let res = null;
@@ -377,7 +390,7 @@ async function live() {
   }
   const polled = await pollTempo(traceId);
   const extra = polled.timedOut ? ["tempo poll timed out before 5 spans"] : [];
-  return finish(polled.spans, extra, polled.raw);
+  return finish(polled.spans, extra, polled.raw, traceId);
 }
 
 function isDirectRun() {
