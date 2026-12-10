@@ -1,6 +1,6 @@
 # Tracefleet — Full Project Handoff
 Owner: Tracefleet Lead · Received 2026-12-06 9:50 AM ET (t10u)
-Status: PoC days 9–12. Foundation (steps 1–8) and the alias-sync verification loop are done. main at e134aeb (#21).
+Status: PoC days 9–12. Foundation (steps 1–8) and the alias-sync verification loop are done. main at 9de5f93 (#28).
 Source of truth: Git. This file is a plan in the repository, not a second store.
 
 ## Goal
@@ -64,13 +64,13 @@ Status: done.
 - The replay dashboard's traces panel uses `queryType` `traceId` and a time range of `now-6h` to `now`. `tracefleet-observability verify <trace-id>` posts that stored target to Grafana `/api/ds/query`.
 - Milestone-1 demo check: [`.cursor/skills/verify-live-demo/SKILL.md`](.cursor/skills/verify-live-demo/SKILL.md). One command posts the fixture run to the live demo, polls Tempo, and checks the five-span tree plus a `tracefleet.prov.relation=used` link.
 - `pnpm replay` and the live fixture backend shift captured event times onto the run clock. Relative offsets and parent links stay as recorded.
-- Kill switch: `systemctl --user stop noodle-tracefleet.service`. That stop disables the unit. The next `systemctl --user start` enables it again, and until that start a login does not bring it back. Decisions are in [docs/kill-switch-interrogate.md](docs/kill-switch-interrogate.md). Deploying the fixed unit and wrapper onto il00k needs a separate yes from Ryan. The Hyprland fleet-stop / fleet-start hotkeys were dropped (Ryan, 2026-12-10).
+- Kill switch: `systemctl --user stop noodle-tracefleet.service`. That stop disables the unit. The next `systemctl --user start` enables it again, and until that start a login does not bring it back. Decisions are in [docs/kill-switch-interrogate.md](docs/kill-switch-interrogate.md). The fixed unit and wrapper (#25, 2fc0786) are deployed on il00k (2026-12-10 09:21 ET, Ryan's yes). The Hyprland fleet-stop / fleet-start hotkeys were dropped (Ryan, 2026-12-10).
 
 ## 15-Day PoC Path
 - Days 1–4: Foundation (steps 1–8). Status: done.
 - Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone). Status: done.
 - Days 9–12: otel spine, GenAI and delegation attributes, W3C propagation. Status: the spine replays chief-of-staff → worker from Grok CLI external logs (`packages/otel-spine`, fixture `grok-1.0.100`). Those logs have empty trace and span ids. There is no native span tree to consume. Metrics are not replayed. The enterprise `cursor.*` export is also logs and metrics without trace ids, and it is not wired. A cloud agent could not run `grok`, so a new real capture was not taken. `packages/otel-spine/demo/live-demo.mjs` posts finished spans to `http://127.0.0.1:4319/v1/traces`.
-- Days 13–15: Replay dashboard + 90-second demo video + kill-switch test. Status: dashboard done (#5, 1047bc5), 90-second video done (#9, 1201a62), kill-switch retest done (docs/evidence/milestone-1.md, 2026-12-07). Kill-switch TLA+ model and il00k replay done ([docs/kill-switch-model/](docs/kill-switch-model/)). Findings 1, 2, 4, 5, and 6 are fixed on this branch. Finding 3 is accepted. Finding 7 is dropped until cloud-agent handoffs exist. Decisions: [docs/kill-switch-interrogate.md](docs/kill-switch-interrogate.md). Deploying the fixed unit to il00k needs a separate yes from Ryan.
+- Days 13–15: Replay dashboard + 90-second demo video + kill-switch test. Status: dashboard done (#5, 1047bc5), 90-second video done (#9, 1201a62), kill-switch retest done (docs/evidence/milestone-1.md, 2026-12-07). Kill-switch TLA+ model and il00k replay done ([docs/kill-switch-model/](docs/kill-switch-model/)). Findings 1, 2, 4, 5, and 6 are fixed on this branch. Finding 3 is accepted. Finding 7 is dropped until cloud-agent handoffs exist. Decisions: [docs/kill-switch-interrogate.md](docs/kill-switch-interrogate.md). The fixed unit and wrapper are deployed on il00k (2026-12-10 09:21 ET).
 - Grok for Builders application: confirmed submitted as of 2026-12-09 (Ryan).
 
 ### potetos-for-everyone skills to pull in when needed
@@ -92,9 +92,11 @@ Everything on the Omarchy box; the Git repo (Trace-Fleet/tracefleet); implementa
 Fresh Omarchy install and USB boot; GitHub org/repo creation and access grants; explicit "yes" before any destructive or external action; final personal-bot creation.
 
 ## Next Immediate Action
-1. Roll main onto il00k: fast-forward ~/code/tracefleet from 54c597b to e134aeb and restart the live demo, so #18 (one replay tree from Grok external OTEL logs), #20 (prov `used` links) and #21 (no-prose audit) run live. Needs Ryan's yes.
-2. Take a fresh real Grok capture on il00k to replace the grok-1.0.100 fixture, and record which provenance fields it actually carries (`vcs.ref.head.revision`, `artifact.hash`, a memory record id).
-3. Close or record the remaining days 9–12 gaps: memory ids (the native stream has only `memory_enabled`), skill and file versions (absent in 1.0.100), metrics replay (not replayed), and the enterprise `cursor.*` export (not wired; no trace ids).
-4. Run the live-demo verification skill (#22) against the real stack on il00k, then gate it.
-5. Kill-switch decisions are in [docs/kill-switch-interrogate.md](docs/kill-switch-interrogate.md) (2026-12-10). Findings 1, 2, 4, 5, and 6 are fixed on this branch. Finding 3 is accepted. Finding 7 is dropped until cloud-agent handoffs exist. The TLA+ model and il00k replay stay in [docs/kill-switch-model/](docs/kill-switch-model/). Deploying the fixed unit and wrapper to il00k needs a separate yes from Ryan.
-6. Stale `.noodle/sessions/*/process.json` files are removed before noodle start, so a reused pid cannot SIGTERM an unrelated process group. The upstream identity check is tracked in poteto/noodle.
+1. Take a fresh real Grok capture on il00k to replace the grok-1.0.100 fixture, and record which provenance fields it actually carries (`vcs.ref.head.revision`, `artifact.hash`, a memory record id).
+2. Close or record the remaining days 9–12 gaps: memory ids (the native stream has only `memory_enabled`), skill and file versions (absent in 1.0.100), metrics replay (not replayed), and the enterprise `cursor.*` export (not wired; no trace ids).
+
+Done on il00k, 2026-12-10 ET. main `9de5f93`.
+- `~/code/tracefleet` fast-forwarded to `9de5f93`. `tracefleet-live` restarted at 10:19 ET on code that includes #18, #20, and #21.
+- Live-demo verification (#22) passed. Fixture-replay trace `5aa923d0552b0c01477e6d3896335dec`, spans=5, used=1, result=PASS. `tracefleet-observability verify` printed spans=5, exit 0. Grafana dashboard `tracefleet-replay` shows the five-span chain: invoke_agent chief-of-staff, subagent worker, invoke_agent worker, chat grok-4.7, execute_tool run_terminal_command; duration 7.15s. Evidence files: `~/.local/share/tracefleet/verify-2026-12-10/`.
+- Kill-switch unit and wrapper (#25, `2fc0786`) deployed at 09:21 ET on Ryan's yes. The journal showed ExecStop disabling the unit and ExecStartPre re-enabling it.
+- #28 (`9de5f93`) is merged and deployed. Stale `.noodle/sessions/*/process.json` files are removed before noodle start, so a reused pid cannot SIGTERM an unrelated process group. A noodle restart at 11:08 ET left `tracefleet-live` on the same PID, with no collateral SIGTERM. The upstream identity check is [poteto/noodle#28](https://github.com/poteto/noodle/issues/28).
