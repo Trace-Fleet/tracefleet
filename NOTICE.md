@@ -41,8 +41,8 @@ The bytes compared are the files in that tarball's `skills/` directory, not a fr
 67 files are byte-identical. These three were edited in this repository:
 
 - `.agents/skills/principle-model-the-domain/SKILL.md`: the description is wrapped in quotes.
-- `.agents/skills/create-verification-skill/SKILL.md`: two steps were added, for a regression test and for not leaving a workaround comment.
-- `.agents/skills/maintain-verification-skill/SKILL.md`: the same two steps were added.
+- `.agents/skills/create-verification-skill/SKILL.md`: steps were added so a fix's test fails before the change and so the old pattern is removed.
+- `.agents/skills/maintain-verification-skill/SKILL.md`: the same steps were added.
 
 These paths under `.agents/skills/` are not in that package: `verify-alias-sync/`, `schedule/`, `pr-sampler/`, `fleet-check/`, `execute/`, `noodle/`, and the brainmaxxing skills in the next section.
 
