@@ -18,6 +18,7 @@ import { configuredOtlpEndpoint, createExporter, latestSpanRows, serializeSpan }
 import { publicAttributes } from "../src/identity.js";
 import { chooseResident, liveLimits, pageSpans, spanIsOpen } from "../src/live-bounds.js";
 import { applyProvenance, considerTime, createGrokSession, openSpan, openWorkerSpan, traceEnv } from "../src/index.js";
+import { applyWorktreeStamp, readWorktree, withWorktreeResource } from "../src/stamp.js";
 import { enclose } from "../src/spans.js";
 import { assertLoopback, assertOutsideRepo, tracefleetStateDir } from "./paths.mjs";
 
@@ -37,6 +38,8 @@ const VISIBLE_KEYS = [
   "tracefleet.delegated_by",
   "tracefleet.session.id",
   "tracefleet.prompt.id",
+  "vcs.ref.head.revision",
+  "vcs.repository.url.full",
 ];
 
 const page = readFileSync(fileURLToPath(new URL("./live.html", import.meta.url)));
@@ -554,7 +557,12 @@ export async function startLive(options = {}) {
 
   function spillSpan(run, span) {
     if (!run.exporter || !span) return;
-    if (run.resource) span.resource = run.resource;
+    if (run.resource) {
+      const stamped = span.resource;
+      const keep = stamped && stamped !== run.resource
+        && (stamped["vcs.ref.head.revision"] || stamped["vcs.repository.url.full"]);
+      span.resource = keep ? withWorktreeResource(run.resource, stamped) : run.resource;
+    }
     remember(run, span);
     run.exporter.spill(span);
   }
@@ -795,7 +803,9 @@ export async function startLive(options = {}) {
     if (run.resource) {
       for (const span of run.spans) span.resource = run.resource;
     }
-    applyProvenance(trackedSpans(run));
+    const spans = trackedSpans(run);
+    applyProvenance(spans);
+    applyWorktreeStamp(spans, readWorktree(run.worktree));
   }
 
   async function finish(run, status, message) {
@@ -828,6 +838,7 @@ export async function startLive(options = {}) {
   }
 
   async function driveFixture(run) {
+    run.worktree = run.dir;
     const queue = createQueue();
     run.queue = queue;
     const childEnv = traceEnv(run.delegation, env);
@@ -874,6 +885,7 @@ export async function startLive(options = {}) {
     childEnv.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${logs.address().port}`;
     const ws = join(run.dir, "ws");
     mkdirSync(ws, { recursive: true });
+    run.worktree = ws;
     grokSink = (records) => {
       if (run.cancelled) return;
       for (const record of records) queue.push(record);

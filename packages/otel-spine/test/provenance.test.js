@@ -1,7 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
@@ -191,8 +192,265 @@ test("the grok 1.0.106 capture has no file or skill revision", () => {
   assert.equal(records.find((record) => record.resource).resource["service.version"], "1.0.106 (f5c6f2a85b5a)");
   assert.equal(records.find((record) => record.resource).resource["client.version"], "1.0.106");
   assert.equal(records.find((record) => record.resource).resource["grok_code.schema.version"], "v1");
-  const replay = replayRecords(records);
-  assert.deepEqual(versionHits(replay.spans), []);
+});
+
+function repoRoot() {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 8; i += 1) {
+    try {
+      if (statSync(join(dir, "pnpm-workspace.yaml")).isFile()) return dir;
+    } catch {
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+      continue;
+    }
+    break;
+  }
+  throw new Error("repo root not found");
+}
+
+function gitHead(dir) {
+  return execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+    cwd: dir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
+}
+
+function git(dir, args) {
+  const email = ["stamp", "example.invalid"].join("@");
+  return execFileSync("git", [
+    "-c", "commit.gpgsign=false",
+    "-c", "user.name=Tracefleet Stamp",
+    "-c", `${["user", "email"].join(".")}=${email}`,
+    ...args,
+  ], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      HOME: dir,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "Tracefleet Stamp",
+      GIT_AUTHOR_EMAIL: email,
+      GIT_COMMITTER_NAME: "Tracefleet Stamp",
+      GIT_COMMITTER_EMAIL: email,
+    },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
+function initRepo(dir) {
+  git(dir, ["init", "-b", "main"]);
+  git(dir, ["commit", "--allow-empty", "-m", "stamp"]);
+  return gitHead(dir);
+}
+
+function skillMarker() {
+  const body = readFileSync(join(repoRoot(), ".agents/skills/poteto-mode/SKILL.md"), "utf8");
+  const marker = body.split("\n").find((line) => line.length > 60);
+  assert.ok(marker);
+  return { body, marker };
+}
+
+function assertNoFileText(text) {
+  const { body, marker } = skillMarker();
+  assert.equal(text.includes(body), false);
+  assert.equal(text.includes(marker), false);
+  assert.equal(text.includes("artifact.hash"), false);
+  for (const key of [["user", "email"].join("."), ["team", "id"].join("."), ["user", "id"].join(".")]) {
+    assert.equal(text.includes(key), false);
+  }
+}
+
+test("fixture replay stamps the working repo revision on the chief span and used link", async () => {
+  const capture = await listen();
+  const path = jsonlPath("stamp");
+  try {
+    const exporter = createExporter({
+      jsonlPath: path,
+      otlpEndpoint: `http://127.0.0.1:${capture.port}/v1/traces`,
+    });
+    const replay = replayRecords(loadFixture(fixtureDir), { exporter });
+    await exporter.flush();
+    const head = gitHead(process.cwd());
+    const tool = replay.worker.toolSpans[0];
+    assert.equal(formatChain(replay.spans), chain);
+    assert.equal(replay.spans.length, 5);
+    assert.equal(replay.root.attributes["vcs.ref.head.revision"], head);
+    assert.equal(replay.root.resource["vcs.ref.head.revision"], head);
+    assert.equal(replay.root.attributes["artifact.hash"], undefined);
+    assert.equal(replay.root.resource["artifact.hash"], undefined);
+    const url = replay.root.attributes["vcs.repository.url.full"];
+    if (url !== undefined) {
+      assert.equal(replay.root.resource["vcs.repository.url.full"], url);
+      assert.equal(/:\/\/[^/]*@/.test(url), false);
+    }
+
+    const link = replay.delegation.links.find((item) => item.spanId === tool.spanId);
+    assert.equal(relation(link), "used");
+    assert.equal(link.attributes["vcs.ref.head.revision"], head);
+    assert.equal(link.attributes["artifact.hash"], undefined);
+    if (url !== undefined) assert.equal(link.attributes["vcs.repository.url.full"], url);
+
+    for (const span of replay.spans) {
+      if (span === replay.root) continue;
+      assert.equal(span.attributes["vcs.ref.head.revision"], undefined);
+      assert.equal(span.resource["vcs.ref.head.revision"], undefined);
+      assert.equal(span.attributes["artifact.hash"], undefined);
+    }
+
+    const rows = readJsonl(path);
+    const exported = rows.find((row) => row.spanId === replay.root.spanId);
+    assert.equal(exported.attributes["vcs.ref.head.revision"], head);
+    assert.equal(exported.resource["vcs.ref.head.revision"], head);
+    const exportedLink = rows.find((row) => row.spanId === replay.delegation.spanId).links
+      .find((item) => item.spanId === tool.spanId);
+    assert.equal(exportedLink.attributes["vcs.ref.head.revision"], head);
+
+    const posted = capture.bodies.map((body) => JSON.parse(body));
+    const otlp = posted.find((body) => body.resourceSpans[0].scopeSpans[0].spans[0].spanId === replay.root.spanId);
+    const otlpSpan = otlp.resourceSpans[0].scopeSpans[0].spans[0];
+    const otlpRevision = otlpSpan.attributes.find((item) => item.key === "vcs.ref.head.revision");
+    assert.equal(otlpRevision.value.stringValue, head);
+    const otlpResource = otlp.resourceSpans[0].resource.attributes.find((item) => item.key === "vcs.ref.head.revision");
+    assert.equal(otlpResource.value.stringValue, head);
+
+    const dumped = JSON.stringify(replay.spans) + readFileSync(path, "utf8") + capture.bodies.join("\n");
+    assertNoFileText(dumped);
+  } finally {
+    await new Promise((resolve) => capture.server.close(resolve));
+  }
+});
+
+test("fixture replay stamps the cwd revision and drops a credentialed origin", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tracefleet-stamp-"));
+  const secret = "stamp-secret-token";
+  const remote = ["https://user:", secret, "@", "example.invalid", "/org/repo.git"].join("");
+  try {
+    const head = initRepo(dir);
+    git(dir, ["remote", "add", "origin", remote]);
+    const replay = replayRecords(loadFixture(fixtureDir), { cwd: dir });
+    const link = replay.delegation.links[0];
+    assert.equal(replay.root.attributes["vcs.ref.head.revision"], head);
+    assert.equal(replay.root.resource["vcs.ref.head.revision"], head);
+    assert.notEqual(head, gitHead(repoRoot()));
+    assert.equal(replay.root.attributes["vcs.repository.url.full"], undefined);
+    assert.equal(link.attributes["tracefleet.prov.relation"], "used");
+    assert.equal(link.attributes["vcs.ref.head.revision"], head);
+    assert.equal(link.attributes["vcs.repository.url.full"], undefined);
+    assert.equal(link.attributes["artifact.hash"], undefined);
+    const dumped = JSON.stringify(replay.spans);
+    assert.equal(dumped.includes(secret), false);
+    assert.equal(dumped.includes(remote), false);
+    assertNoFileText(dumped);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fixture replay keeps a credential-free repository url", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tracefleet-stamp-url-"));
+  const remote = "https://example.invalid/org/repo.git";
+  const scp = ["git@", "example.invalid", ":org/repo.git"].join("");
+  try {
+    initRepo(dir);
+    git(dir, ["remote", "add", "origin", remote]);
+    const https = replayRecords(loadFixture(fixtureDir), { cwd: dir });
+    assert.equal(https.root.attributes["vcs.repository.url.full"], remote);
+    assert.equal(https.root.resource["vcs.repository.url.full"], remote);
+    assert.equal(https.delegation.links[0].attributes["vcs.repository.url.full"], remote);
+    git(dir, ["remote", "set-url", "origin", scp]);
+    const ssh = replayRecords(loadFixture(fixtureDir), { cwd: dir });
+    assert.equal(ssh.root.attributes["vcs.repository.url.full"], scp);
+    assert.equal(ssh.delegation.links[0].attributes["vcs.repository.url.full"], scp);
+    assert.equal(JSON.stringify(ssh.spans).includes("artifact.hash"), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("fixture replay outside a git worktree does not invent a revision", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tracefleet-stamp-none-"));
+  try {
+    const replay = replayRecords(loadFixture(fixtureDir), { cwd: dir });
+    assert.deepEqual(versionHits(replay.spans), []);
+    assertNoFileText(JSON.stringify(replay.spans));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a revision already on a used link is not replaced by the worktree", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tracefleet-stamp-keep-"));
+  const remote = "https://example.invalid/other/repo.git";
+  try {
+    const head = initRepo(dir);
+    git(dir, ["remote", "add", "origin", remote]);
+    const records = [
+      {
+        eventName: "grok_code.user_prompt",
+        sequence: 1,
+        timeUnixNano: "10",
+        sessionId: "sess",
+        promptId: "prompt-1",
+        toolUseId: null,
+        attributes: {
+          "event.sequence": 1,
+          "session.id": "sess",
+          "prompt.id": "prompt-1",
+          model: "grok-4.7",
+          prompt_length: 4,
+        },
+      },
+      {
+        eventName: "grok_code.tool_result",
+        sequence: 2,
+        timeUnixNano: "20",
+        sessionId: "sess",
+        promptId: "prompt-1",
+        toolUseId: "tool-a",
+        attributes: {
+          "event.sequence": 2,
+          "session.id": "sess",
+          "prompt.id": "prompt-1",
+          tool_name: "read_file",
+          tool_use_id: "tool-a",
+          "vcs.ref.head.revision": revision,
+          "artifact.hash": digest,
+        },
+      },
+      {
+        eventName: "grok_code.tool_result",
+        sequence: 3,
+        timeUnixNano: "30",
+        sessionId: "sess",
+        promptId: "prompt-1",
+        toolUseId: "tool-b",
+        attributes: {
+          "event.sequence": 3,
+          "session.id": "sess",
+          "prompt.id": "prompt-1",
+          tool_name: "read_file",
+          tool_use_id: "tool-b",
+        },
+      },
+    ];
+    const replay = replayRecords(records, { cwd: dir });
+    const [earlier, later] = replay.worker.toolSpans;
+    const link = later.links.find((item) => item.spanId === earlier.spanId);
+    assert.equal(link.attributes["vcs.ref.head.revision"], revision);
+    assert.equal(link.attributes["artifact.hash"], digest);
+    assert.equal(link.attributes["vcs.repository.url.full"], undefined);
+    assert.notEqual(revision, head);
+    assert.equal(replay.root.attributes["vcs.ref.head.revision"], head);
+    assert.equal(replay.root.attributes["vcs.repository.url.full"], remote);
+    assert.equal(earlier.attributes["vcs.ref.head.revision"], revision);
+    assert.equal(earlier.attributes["artifact.hash"], digest);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("gen_ai.conversation.id repeats tracefleet.session.id", () => {

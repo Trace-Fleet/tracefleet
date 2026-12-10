@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -1226,5 +1226,129 @@ test("a fixture run rebases span times into the run window", { timeout: 15000 },
   } finally {
     if (live) await live.shutdown();
     rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+function gitIn(dir, args) {
+  const email = ["stamp", "example.invalid"].join("@");
+  return execFileSync("git", [
+    "-c", "commit.gpgsign=false",
+    "-c", "user.name=Tracefleet Stamp",
+    "-c", `${["user", "email"].join(".")}=${email}`,
+    ...args,
+  ], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      HOME: dir,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "Tracefleet Stamp",
+      GIT_AUTHOR_EMAIL: email,
+      GIT_COMMITTER_NAME: "Tracefleet Stamp",
+      GIT_COMMITTER_EMAIL: email,
+    },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
+function jsonlRows(text) {
+  const byId = new Map();
+  for (const line of text.trim().split("\n").filter(Boolean)) {
+    const row = JSON.parse(line);
+    byId.set(row.spanId, row);
+  }
+  return [...byId.values()];
+}
+
+async function finishFixture(stateDir) {
+  let live;
+  let parser;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      otlpEndpoint: null,
+    });
+    const events = await fetch(`${live.url}events`);
+    parser = sseParser(events);
+    let hello;
+    while (!hello) {
+      const msg = await parser.next();
+      if (msg.type === "hello") hello = msg;
+    }
+    const posted = await fetch(`${live.url}runs`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "stamp", backend: "fixture" }),
+    });
+    const accepted = await posted.json();
+    assert.equal(posted.status, 202, JSON.stringify(accepted));
+    let terminal = null;
+    let chief = null;
+    while (!terminal) {
+      const msg = await parser.next();
+      if (msg.type === "span" && msg.runId === accepted.runId && msg.span.name === "invoke_agent chief-of-staff") {
+        chief = msg.span;
+      }
+      if (msg.type === "run" && msg.runId === accepted.runId && msg.status !== "running") terminal = msg;
+    }
+    assert.equal(terminal.status, "done");
+    const files = walkJsonl(stateDir);
+    assert.equal(files.length, 1);
+    return { text: readFileSync(files[0], "utf8"), chief };
+  } finally {
+    if (parser) await parser.cancel().catch(() => {});
+    if (live) await live.shutdown();
+  }
+}
+
+test("live fixture stamps the run directory git HEAD and invents none outside a repo", { timeout: 20000 }, async () => {
+  const skill = readFileSync(fileURLToPath(new URL("../../../.agents/skills/poteto-mode/SKILL.md", import.meta.url)), "utf8");
+  const marker = skill.split("\n").find((line) => line.length > 60);
+  assert.ok(marker);
+  const plain = mkdtempSync(join(tmpdir(), "tracefleet-live-stamp-plain-"));
+  const repo = mkdtempSync(join(tmpdir(), "tracefleet-live-stamp-git-"));
+  try {
+    const plainRun = await finishFixture(plain);
+    assert.equal(plainRun.text.includes("vcs.ref.head.revision"), false);
+    assert.equal(plainRun.text.includes("artifact.hash"), false);
+    assert.equal(plainRun.chief.attributes["vcs.ref.head.revision"], undefined);
+    assert.equal(plainRun.text.includes(marker), false);
+    assert.equal(plainRun.text.includes(skill), false);
+
+    gitIn(repo, ["init", "-b", "main"]);
+    gitIn(repo, ["commit", "--allow-empty", "-m", "stamp"]);
+    const head = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: repo,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    const checkout = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: fileURLToPath(new URL("../../..", import.meta.url)),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    const gitRun = await finishFixture(repo);
+    const rows = jsonlRows(gitRun.text);
+    const chief = rows.find((row) => row.name === "invoke_agent chief-of-staff");
+    const sub = rows.find((row) => row.name === "subagent worker");
+    const link = sub.links.find((item) => item.attributes["tracefleet.prov.relation"] === "used");
+    assert.equal(chief.attributes["vcs.ref.head.revision"], head);
+    assert.equal(chief.resource["vcs.ref.head.revision"], head);
+    assert.equal(link.attributes["vcs.ref.head.revision"], head);
+    assert.notEqual(head, checkout);
+    assert.equal(gitRun.chief.attributes["vcs.ref.head.revision"], head);
+    assert.equal(gitRun.text.includes("artifact.hash"), false);
+    assert.equal(gitRun.text.includes(marker), false);
+    assert.equal(gitRun.text.includes(skill), false);
+    for (const row of rows) {
+      if (row === chief) continue;
+      assert.equal(row.attributes["vcs.ref.head.revision"], undefined);
+    }
+  } finally {
+    rmSync(plain, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
   }
 });
