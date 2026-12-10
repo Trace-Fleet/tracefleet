@@ -62,6 +62,7 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 - The replay dashboard's traces panel uses `queryType` `traceId` and a time range of `now-6h` to `now`. `tracefleet-observability verify <trace-id>` posts that stored target to Grafana `/api/ds/query`.
 - `pnpm replay` and the live fixture backend shift captured event times onto the run clock. Relative offsets and parent links stay as recorded.
 - Kill-switch scripts (fleet-stop / fleet-start) bound to Hyprland hotkeys.
+- `systemctl --user stop noodle-tracefleet.service` is the stop reviewed in [docs/kill-switch-interrogate.md](docs/kill-switch-interrogate.md). That review is the input for a later TLA+ model.
 
 ## 15-Day PoC Path
 - Days 1–4: Foundation (steps 1–8).
@@ -72,7 +73,7 @@ A tab closes only when `--close` or `--close-all` runs. Noodle calls neither. Fo
 
 ### potetos-for-everyone skills to pull in when needed
 - These skills exist in potetos-for-everyone (TheOnlyFusionCube/potetos-for-everyone, main at 79595c9, version 0.1.0) but are not in the repo's committed `.agents/skills`. Pull them in only when a PoC step needs them.
-  - statechart: model the kill switch's stop and drain states, to back the no-data-loss claim.
+  - statechart: model the kill switch's stop and drain states, to back the no-data-loss claim. Read [docs/kill-switch-interrogate.md](docs/kill-switch-interrogate.md) before writing that model.
   - benchmark-checklist and principle-explain-the-number: measure tracing overhead and report the numbers honestly.
 - The two verification skills already committed in `.agents/skills`, create-verification-skill and maintain-verification-skill, differ from the potetos-for-everyone 79595c9 copies. Diff them before PoC days 5–8 (the alias-sync verification loop), and do not swap them blindly.
 
