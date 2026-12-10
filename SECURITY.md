@@ -20,7 +20,7 @@ Do not commit `.env`, DSNs, tokens, private keys, or identity attributes. `.env.
 
 The noodle user unit on `main` does not set `DISPLAY` or `WAYLAND_DISPLAY`. It does not open a public listen socket of its own.
 
-Draft [#5](https://github.com/Trace-Fleet/tracefleet/pull/5) is not on `main`. Its Grafana and Tempo configs bind to `127.0.0.1` only. Those binaries are not part of this repository.
+[#5](https://github.com/Trace-Fleet/tracefleet/pull/5) merged as `1047bc5` on 2026-12-07. `ops/observability/` is on `main`. Its Grafana and Tempo configs bind to `127.0.0.1` only. Those binaries are not part of this repository.
 
 ## Supported versions
 

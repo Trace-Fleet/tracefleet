@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOTS = ["apps", "packages", "tools", "adapters", ".claude/hooks", "ops"];
+const ROOTS = ["apps", "packages", "tools", "adapters", ".claude/hooks", ".cursor", "ops"];
 const COMMENT_FIX =
   "Comment found: encode this as a lint rule, a test, a type, or a clearer name; delete workarounds instead of explaining them.";
 const DEAD_FIX =
