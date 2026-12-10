@@ -11,6 +11,7 @@ Environment=TRACEFLEET_STATE=%S/tracefleet
 Environment=TRACEFLEET_PROVISIONING=%h/code/tracefleet/ops/observability/grafana/provisioning
 Environment=TRACEFLEET_DASHBOARDS=%h/code/tracefleet/ops/observability/grafana/provisioning/dashboards
 ExecStartPre=/bin/mkdir -p %S/tracefleet/grafana/data %S/tracefleet/grafana/logs %S/tracefleet/grafana/plugins
+ExecStartPre=%h/code/tracefleet/ops/bin/tracefleet-observability ensure-plugin
 ExecStart=/usr/bin/grafana server --homepath /usr/share/grafana --config %h/code/tracefleet/ops/observability/grafana/grafana.ini
 KillMode=mixed
 KillSignal=SIGTERM

@@ -24,6 +24,26 @@ export function loadFixture(dir) {
   return records;
 }
 
+export function rebaseRecordTimes(records, originUnixNano) {
+  if (typeof originUnixNano !== "string" || !/^\d+$/.test(originUnixNano)) {
+    throw new Error("origin must be unix nanoseconds");
+  }
+  const list = Array.isArray(records) ? records : [];
+  let anchor = null;
+  for (const record of list) {
+    if (record?.timeUnixNano == null || record.timeUnixNano === "") continue;
+    const time = BigInt(record.timeUnixNano);
+    if (anchor == null || time < anchor) anchor = time;
+  }
+  if (anchor == null) return list.map((record) => ({ ...record }));
+  const origin = BigInt(originUnixNano);
+  return list.map((record) => {
+    if (record?.timeUnixNano == null || record.timeUnixNano === "") return { ...record };
+    const shifted = origin + (BigInt(record.timeUnixNano) - anchor);
+    return { ...record, timeUnixNano: shifted.toString() };
+  });
+}
+
 function sessionIdOf(records) {
   for (const record of records) {
     if (typeof record.sessionId === "string" && record.sessionId) return record.sessionId;
@@ -60,8 +80,15 @@ export function runWorker(records, { ids, parentEnv = {}, eventTarget } = {}) {
   };
 }
 
-export function replayRecords(records, { ids = createIds(), exporter = null, eventTarget } = {}) {
-  const list = Array.isArray(records) ? records : [];
+export function replayRecords(records, {
+  ids = createIds(),
+  exporter = null,
+  eventTarget,
+  originUnixNano = null,
+} = {}) {
+  const source = Array.isArray(records) ? records : [];
+  const origin = originUnixNano ?? (BigInt(Date.now()) * 1000000n).toString();
+  const list = rebaseRecordTimes(source, origin);
   const sessionId = sessionIdOf(list);
   const root = openSpan({
     kind: "agent",
