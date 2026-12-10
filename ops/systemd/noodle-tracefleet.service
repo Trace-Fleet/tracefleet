@@ -14,7 +14,7 @@ ExecStart=%h/code/tracefleet/ops/bin/noodle-tracefleet
 KillMode=mixed
 KillSignal=SIGTERM
 TimeoutStopSec=90
-ExecStopPost=/bin/sh -c 'if [ "$$SERVICE_RESULT" = success ]; then exec %h/code/tracefleet/ops/bin/xdg-open --close http://localhost:3000; fi'
+ExecStopPost=/bin/sh -c 'exec %h/code/tracefleet/ops/bin/xdg-open --close http://localhost:3000'
 Restart=on-failure
 RestartSec=30
 

@@ -164,6 +164,39 @@ function countLines(path, line) {
   }
 }
 
+function unitValue(text, key) {
+  const line = text.split("\n").find((item) => item.startsWith(`${key}=`));
+  assert.ok(line, key);
+  return line.slice(key.length + 1);
+}
+
+function runSystemdCommand(command, home, env) {
+  const expanded = command.replaceAll("%h", home).replaceAll("$$", "$");
+  return spawnSync("sh", ["-c", expanded], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${join(home, "bin")}:${process.env.PATH}`,
+      ...env,
+    },
+  });
+}
+
+test("ExecStopPost closes the dashboard on every stop result", () => {
+  const text = readFileSync(unitPath, "utf8");
+  const command = unitValue(text, "ExecStopPost");
+  for (const serviceResult of ["success", "timeout", "exit-code", "signal"]) {
+    const home = mkdtempSync(join(tmpdir(), "stop-post-"));
+    const log = join(home, "close.log");
+    const bin = join(home, "code/tracefleet/ops/bin");
+    mkdirSync(bin, { recursive: true });
+    writeExec(join(bin, "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\n`);
+    const ran = runSystemdCommand(command, home, { SERVICE_RESULT: serviceResult });
+    assert.equal(ran.status, 0, `${serviceResult}\n${ran.stderr}`);
+    assert.equal(readFileSync(log, "utf8").trim(), "--close http://localhost:3000");
+  }
+});
+
 test("the unit stops through the launch wrapper", () => {
   const text = readFileSync(unitPath, "utf8");
   assert.match(text, /^ExecStart=%h\/code\/tracefleet\/ops\/bin\/noodle-tracefleet$/m);
@@ -171,7 +204,7 @@ test("the unit stops through the launch wrapper", () => {
   assert.match(text, /^KillSignal=SIGTERM$/m);
   assert.match(text, /^TimeoutStopSec=90$/m);
   assert.match(text, /^Environment=NOODLE_NO_BROWSER=1$/m);
-  assert.match(text, /ExecStopPost=\/bin\/sh -c 'if \[ "\$\$SERVICE_RESULT" = success \]; then exec %h\/code\/tracefleet\/ops\/bin\/xdg-open --close http:\/\/localhost:3000; fi'/);
+  assert.match(text, /ExecStopPost=\/bin\/sh -c 'exec %h\/code\/tracefleet\/ops\/bin\/xdg-open --close http:\/\/localhost:3000'/);
   assert.doesNotMatch(text, /SuccessExitStatus/);
   assert.doesNotMatch(text, /noodle start/);
 });
