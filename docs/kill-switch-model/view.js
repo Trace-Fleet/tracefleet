@@ -11,8 +11,9 @@ export const state = (v) => ({
     : "Crashed" + write(v),
   Handoff:
     v.handoff === "none" ? "No cloud agent"
+    : v.lateHandoff && v.handoff === "cancelled" ? "Cloud agent started after the stop, then cancelled"
+    : v.lateHandoff && v.handoff === "active" ? "Cloud agent started after the stop"
     : v.handoff === "cancelled" ? "Cloud agent cancelled"
-    : v.lateHandoff ? "Cloud agent started after the stop"
     : "Cloud agent working",
   Exporter:
     v.accepted === 0 ? "No spans yet"
