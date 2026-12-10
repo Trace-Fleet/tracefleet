@@ -1,6 +1,6 @@
 # Tracefleet — Full Project Handoff
 Owner: Tracefleet Lead · Received 2026-12-06 9:50 AM ET (t10u)
-Status: PoC days 9–12. Foundation (steps 1–8) and the alias-sync verification loop are done. The default fixture is grok 1.0.106 (`f5c6f2a85b5a`), captured on il00k 2026-12-10. Provenance still missing from that CLI stream needs another source. main at 9de5f93 (#28).
+Status: PoC days 9–12. Foundation (steps 1–8) and the alias-sync verification loop are done. The default fixture is grok 1.0.106 (`f5c6f2a85b5a`), captured on il00k 2026-12-10. Provenance still missing from that CLI stream needs another source. main at 6de410b (#30).
 Source of truth: Git. This file is a plan in the repository, not a second store.
 
 ## Goal
@@ -30,6 +30,7 @@ Checks green is not sufficient evidence. The gate is: checks green AND zero unre
 
 ## Circle Back
 - Lauren Tan's Dune framework. Parked as a post-Builders item: an architecture rewrite that organizes code around features and typed interfaces, run as a week-three experiment only after the replay layer is proven. Status: not started. Do not start it.
+- Multi-agent input support. Parked as a post-Builders item: record agents other than Grok without depending on a Grok run, including Claude Code, Codex, Antigravity (agy), and the other agents in Omarchy's AI menus. Omarchy 4.6.1 lists them in `/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc` (AI > CLI, lines 331-350; AI > Desktop, lines 323-330 and 356-359). Installed on il00k 2026-12-10: claude 2.1.341, codex 0.175.0, agy 1.5.28, cursor-agent, grok 1.0.106, pi 1.8.0. Claude Code's native OTLP logs are enabled on il00k (`~/.claude/settings.json`: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_LOGS_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`) and go to 127.0.0.1 on tracefleet-health-collector.service (another project's collector). Its event names (`user_prompt`, `api_request`, `tool_decision`, `tool_result`, `assistant_response`) and ids (`prompt.id`, `tool_use_id`, `session.id`, `event.sequence`) match what the spine reads. Four spine changes are needed: an OTLP http/json logs decoder beside the protobuf decoder in `packages/otel-spine/src/decode-logs.js`; `/v1/logs` ingest in `packages/otel-spine/demo/live-server.mjs` that does not require an active Grok run (today it requires `grokSink`, and backend must be grok or fixture); a per-agent event map (e.g. `claude_code.*`) passed to `packages/otel-spine/src/attach.js`, whose `EVENT_TARGET` is already a parameter; and a scrubbed captured fixture for that agent. Port routing off that collector is an open decision. Tracking issue: #31. Status: not started. Do not start it.
 
 ## Browser policy for noodle
 
@@ -96,7 +97,7 @@ Fresh Omarchy install and USB boot; GitHub org/repo creation and access grants; 
 2. Recorded gaps in that capture. Absent: `vcs.ref.head.revision` (only `is_git_repo`; the HEAD sha is not in any body), `artifact.hash`, a memory record id (only `memory_enabled`), and skill and file versions (only `skill_count`, `plugin_count`, `hook_count`, `mcp_server_count`). `trace_id` and `span_id` are empty, and an inbound TRACEPARENT is ignored. No `cursor.*` enterprise export: the local CLI stream is not the Team Settings export, so that remains untested. Metrics are present in scope `ai.xai.grok_code` (`grok_code.token.usage` by type, `cost.usage`, `turn.count`, `turn.ttft`, `turn.ttfm`, `tool.decision`, `tool.usage`, `session.count`, `startup.*`, `agent_build.*`, `spawn_actor.*`). Data points carry `session.id`, `model`, `tool_name`, and `outcome` only, so they can only join on `session.id`. Metrics replay is not built.
 3. Next: these provenance gaps need another source (the enterprise export, or Tracefleet's own stamping).
 
-Done on il00k, 2026-12-10 ET. main `9de5f93`.
+Done on il00k, 2026-12-10 ET, when main was `9de5f93`.
 - `~/code/tracefleet` fast-forwarded to `9de5f93`. `tracefleet-live` restarted at 10:19 ET on code that includes #18, #20, and #21.
 - Live-demo verification (#22) passed. Fixture-replay trace `5aa923d0552b0c01477e6d3896335dec`, spans=5, used=1, result=PASS. `tracefleet-observability verify` printed spans=5, exit 0. Grafana dashboard `tracefleet-replay` shows the five-span chain: invoke_agent chief-of-staff, subagent worker, invoke_agent worker, chat grok-4.7, execute_tool run_terminal_command; duration 7.15s. Evidence files: `~/.local/share/tracefleet/verify-2026-12-10/`.
 - Kill-switch unit and wrapper (#25, `2fc0786`) deployed at 09:21 ET on Ryan's yes. The journal showed ExecStop disabling the unit and ExecStartPre re-enabling it.
