@@ -23,4 +23,5 @@ jobs:
       - run: pnpm --filter @tracefleet/otel-spine test
       - run: node tools/check-otlp-port.js
       - run: node --test tools/check-otlp-port.test.js
+      - run: node --test .cursor/skills/verify-live-demo/scripts/check.test.js
       - run: node --test tools/check-oss-docs.test.js
