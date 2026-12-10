@@ -271,6 +271,44 @@ done
 `;
 }
 
+function noteControlStub() {
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+if [ -f "$runtime/control.ndjson" ]; then
+  printf '%s\\n' present >> "$runtime/cycle.log"
+else
+  printf '%s\\n' absent >> "$runtime/cycle.log"
+fi
+exit 0
+`;
+}
+
+test("an empty control file is removed before noodle starts", async () => {
+  const { dir, bin } = project(noteControlStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  writeFileSync(control, "");
+  const launched = spawnLaunch(dir, bin, {});
+  const result = await exitCode(launched.child);
+  assert.equal(result.code, 0, launched.output().stderr);
+  const logPath = join(dir, ".noodle", "cycle.log");
+  assert.equal(countLines(logPath, "absent"), 1);
+  assert.equal(countLines(logPath, "present"), 0);
+});
+
+test("a control command is still present when noodle starts", async () => {
+  const { dir, bin } = project(noteControlStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  writeFileSync(control, '{"id":"keep-pause","action":"pause"}\n');
+  const launched = spawnLaunch(dir, bin, {});
+  const result = await exitCode(launched.child);
+  assert.equal(result.code, 0, launched.output().stderr);
+  const logPath = join(dir, ".noodle", "cycle.log");
+  assert.equal(countLines(logPath, "present"), 1);
+  assert.match(readFileSync(control, "utf8"), /keep-pause/);
+});
+
 test("SIGTERM keeps an unmerged cook commit on its branch", async () => {
   const cookPath = mkdtempSync(join(tmpdir(), "cook-branch-"));
   const mergedPath = mkdtempSync(join(tmpdir(), "cook-merged-"));

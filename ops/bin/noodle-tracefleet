@@ -149,6 +149,15 @@ drop_stale_stops() {
   } 9>>"$runtime/control.lock"
 }
 
+discard_empty_control() {
+  control=$runtime/control.ndjson
+  [ -f "$control" ] || return 0
+  if [ -s "$control" ]; then
+    return 0
+  fi
+  rm -f "$control"
+}
+
 request_stop() {
   if [ "$requested" -eq 1 ]; then
     return 0
@@ -169,6 +178,7 @@ request_stop() {
 
 preserve_root=$runtime/preserve.$$
 drop_stale_stops
+discard_empty_control
 trap request_stop TERM INT
 
 mise exec -C "$root" -- noodle start &
