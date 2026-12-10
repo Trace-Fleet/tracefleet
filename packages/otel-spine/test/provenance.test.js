@@ -106,6 +106,110 @@ test("fixture replay keeps the parent chain and exports usage links", async () =
   }
 });
 
+const fixtureDir = fileURLToPath(new URL("./fixtures/grok-1.0.100", import.meta.url));
+const fixtureSession = "01a24e76-1fab-7d92-bfc7-096a0a252b68";
+
+const fixtureAttributeKeys = [
+  "access_kind",
+  "cache_creation_tokens",
+  "cache_read_tokens",
+  "client_identifier",
+  "compaction_count",
+  "cost_usd_micros",
+  "decision",
+  "duration_ms",
+  "duration_secs",
+  "event.sequence",
+  "from_model",
+  "hook_count",
+  "hook_rewrote",
+  "input_tokens",
+  "is_git_repo",
+  "mcp_server_count",
+  "memory_enabled",
+  "model",
+  "outcome",
+  "output_tokens",
+  "permission_mode",
+  "plugin_count",
+  "prompt.id",
+  "prompt_length",
+  "reasoning_tokens",
+  "response_length",
+  "screen_mode",
+  "session.id",
+  "skill_count",
+  "source",
+  "stop_reason",
+  "success",
+  "to_model",
+  "tool_call_count",
+  "tool_name",
+  "tool_use_id",
+  "turn_count",
+  "turn_number",
+];
+
+const fixtureResourceKeys = [
+  "app.entrypoint",
+  "client.version",
+  "grok_code.release_line",
+  "grok_code.schema.version",
+  "service.instance.id",
+  "service.name",
+  "service.version",
+  "terminal.type",
+];
+
+function versionHits(value, path = "$") {
+  const hits = [];
+  if (!value || typeof value !== "object") return hits;
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => hits.push(...versionHits(item, `${path}[${index}]`)));
+    return hits;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "vcs.ref.head.revision" || key === "artifact.hash" || key === "vcs.repository.url.full") {
+      hits.push(`${path}.${key}`);
+    }
+    hits.push(...versionHits(child, `${path}.${key}`));
+  }
+  return hits;
+}
+
+test("the grok 1.0.100 capture has no file or skill revision", () => {
+  const records = loadFixture(fixtureDir);
+  const attributes = new Set();
+  const resources = new Set();
+  for (const record of records) {
+    for (const key of Object.keys(record.attributes)) attributes.add(key);
+    for (const key of Object.keys(record.resource ?? {})) resources.add(key);
+  }
+  assert.deepEqual([...attributes].sort(), fixtureAttributeKeys);
+  assert.deepEqual([...resources].sort(), fixtureResourceKeys);
+  assert.equal(records.some((record) => record.attributes.is_git_repo === true), true);
+  assert.equal(records.find((record) => record.resource).resource["service.version"], "1.0.100 (a43f92cc35ed)");
+  assert.equal(records.find((record) => record.resource).resource["client.version"], "1.0.100");
+  assert.equal(records.find((record) => record.resource).resource["grok_code.schema.version"], "v1");
+  const replay = replayRecords(records);
+  assert.deepEqual(versionHits(replay.spans), []);
+});
+
+test("gen_ai.conversation.id repeats tracefleet.session.id", () => {
+  const replay = replayRecords(loadFixture(fixtureDir));
+  assert.equal(replay.root.attributes["tracefleet.session.id"], undefined);
+  assert.equal(replay.root.attributes["gen_ai.conversation.id"], undefined);
+  for (const span of [replay.delegation, replay.worker.agent, replay.worker.llmSpans[0], replay.worker.toolSpans[0]]) {
+    assert.equal(span.attributes["tracefleet.session.id"], fixtureSession);
+    assert.equal(span.attributes["gen_ai.conversation.id"], fixtureSession);
+  }
+  const ids = createIds();
+  const late = openSpan({ kind: "agent", spec: { agentName: "worker" }, ids });
+  late.attributes["tracefleet.session.id"] = fixtureSession;
+  applyProvenance([late]);
+  assert.equal(late.attributes["gen_ai.conversation.id"], fixtureSession);
+});
+
 test("two prompts stay on their chat spans", () => {
   const records = [1, 2].map((index) => ({
     eventName: "grok_code.user_prompt",
