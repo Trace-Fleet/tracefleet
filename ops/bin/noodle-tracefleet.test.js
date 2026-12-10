@@ -204,7 +204,7 @@ test("SIGTERM during a cycle exits 0 and leaves state", async () => {
   assert.equal(readFileSync(join(dir, ".noodle", "marker.json"), "utf8"), marker);
 });
 
-test("an unacked stop does not drain the next start", async () => {
+test("an unacked stop remains for the next start", async () => {
   const { dir, bin } = project(holdStub());
   const control = join(dir, ".noodle", "control.ndjson");
   writeFileSync(control, [
@@ -216,11 +216,42 @@ test("an unacked stop does not drain the next start", async () => {
   const launched = spawnLaunch(dir, bin, {});
   const logPath = join(dir, ".noodle", "cycle.log");
   try {
+    const result = await exitCode(launched.child);
+    assert.equal(result.code, 0, launched.output().stderr);
+    const pending = readFileSync(control, "utf8");
+    assert.match(pending, /keep-pause/);
+    assert.match(pending, /tracefleet-drain-stale/);
+    assert.match(pending, /tracefleet-stop-all-stale/);
+    assert.equal(countLines(logPath, "drained"), 1);
+    assert.equal(countLines(logPath, "signaled"), 0);
+  } finally {
+    launched.child.kill("SIGKILL");
+  }
+});
+
+test("an acked stop is not applied again on the next start", async () => {
+  const { dir, bin } = project(holdStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  writeFileSync(control, [
+    '{"id":"tracefleet-stop-all-stale","action":"stop-all"}',
+    '{"id":"tracefleet-drain-stale","action":"drain"}',
+    '{"id":"keep-pause","action":"pause"}',
+    "",
+  ].join("\n"));
+  writeFileSync(join(dir, ".noodle", "control-ack.ndjson"), [
+    '{"id":"tracefleet-stop-all-stale","action":"stop-all","status":"ok"}',
+    '{"id":"tracefleet-drain-stale","action":"drain","status":"ok"}',
+    "",
+  ].join("\n"));
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  try {
     await waitFor(() => countLines(logPath, "start") >= 1, 5000);
     const pending = readFileSync(control, "utf8");
     assert.match(pending, /keep-pause/);
     assert.doesNotMatch(pending, /tracefleet-drain-stale/);
     assert.doesNotMatch(pending, /tracefleet-stop-all-stale/);
+    assert.equal(countLines(logPath, "drained"), 0);
     launched.child.kill("SIGTERM");
     const result = await exitCode(launched.child);
     assert.equal(result.code, 0, launched.output().stderr);
@@ -229,6 +260,17 @@ test("an unacked stop does not drain the next start", async () => {
   } finally {
     launched.child.kill("SIGKILL");
   }
+});
+
+test("a torn control tail is not completed before noodle starts", async () => {
+  const { dir, bin } = project(noteControlStub());
+  const control = join(dir, ".noodle", "control.ndjson");
+  const body = '{"id":"keep-pause","action":"pause"}\n{"id":"tracefleet-stop-all-torn","action":"stop-al"';
+  writeFileSync(control, body);
+  const launched = spawnLaunch(dir, bin, {});
+  const result = await exitCode(launched.child);
+  assert.equal(result.code, 0, launched.output().stderr);
+  assert.equal(readFileSync(control, "utf8"), body);
 });
 
 function git(dir, args) {

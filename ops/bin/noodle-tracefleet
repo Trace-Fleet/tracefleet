@@ -127,25 +127,56 @@ restore_preserved_branches() {
   rm -rf "$preserve_root"
 }
 
-drop_stale_stops() {
+keep_control_line() {
+  case "$1" in
+    *tracefleet-stop-all-*|*tracefleet-drain-*)
+      cmd_id=$(printf '%s\n' "$1" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | head -n 1)
+      if [ -n "$cmd_id" ] && [ -f "$ackfile" ] && grep -F -q "\"id\":\"$cmd_id\"" "$ackfile"; then
+        return 0
+      fi
+      ;;
+  esac
+  if [ "$2" -eq 1 ]; then
+    printf '%s\n' "$1" >> "$kept"
+  else
+    printf '%s' "$1" >> "$kept"
+  fi
+}
+
+drop_acked_stops() {
   control=$runtime/control.ndjson
+  ackfile=$runtime/control-ack.ndjson
   [ -f "$control" ] || return 0
   mkdir -p "$runtime"
   touch "$runtime/control.lock"
-  tmp=$(mktemp)
+  kept=$(mktemp)
+  complete=$(mktemp)
+  : > "$kept"
   {
     flock 9
+    incomplete=0
+    tail_line=
+    if [ -s "$control" ]; then
+      lastc=$(tail -c 1 "$control" || true)
+      if [ -n "$lastc" ]; then
+        incomplete=1
+      fi
+    fi
+    if [ "$incomplete" -eq 1 ]; then
+      sed '$d' "$control" > "$complete"
+      tail_line=$(tail -n 1 "$control" || true)
+    else
+      cp "$control" "$complete"
+    fi
     while IFS= read -r line || [ -n "$line" ]; do
-      case "$line" in
-        *tracefleet-stop-all-*|*tracefleet-drain-*)
-          ;;
-        *)
-          [ -n "$line" ] || continue
-          printf '%s\n' "$line" >> "$tmp"
-          ;;
-      esac
-    done < "$control"
-    mv "$tmp" "$control"
+      [ -n "$line" ] || continue
+      keep_control_line "$line" 1
+    done < "$complete"
+    if [ "$incomplete" -eq 1 ] && [ -n "$tail_line" ]; then
+      keep_control_line "$tail_line" 0
+    fi
+    mv "$kept" "$control"
+    rm -f "$complete"
   } 9>>"$runtime/control.lock"
 }
 
@@ -177,7 +208,7 @@ request_stop() {
 }
 
 preserve_root=$runtime/preserve.$$
-drop_stale_stops
+drop_acked_stops
 discard_empty_control
 trap request_stop TERM INT
 
