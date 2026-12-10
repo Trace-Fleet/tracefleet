@@ -31,4 +31,5 @@ Preconditions:
 - A POST while a run is active returns HTTP 409 and `{"error":"a run is already in progress"}`.
 - The fixture gaps total about 7 seconds. Wait by polling. A fixed 9 second sleep can miss a slow ingest or hide a trace that arrived early.
 - `--trace <file>` after `pnpm replay` checks a saved `spans.jsonl`. It does not POST and it does not read Tempo. A PASS there is not a PASS for this feature.
+- `TRACEFLEET_LIVE_RUNS_URL` and `TRACEFLEET_TEMPO_URL` are used only when they are loopback `http` or `https` URLs. Leave them unset for the milestone-1 run. A test may set them so it does not bind port 8790 or 3200.
 - Span text and a `tracefleet.prov.relation=used` attribute on the span itself do not count. The relation has to be on a span link.

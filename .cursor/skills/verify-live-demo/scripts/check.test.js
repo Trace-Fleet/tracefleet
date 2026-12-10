@@ -170,7 +170,7 @@ test("a tempo timeout still prints the trace id from the live post", async () =>
   let live;
   let tempo;
   try {
-    live = await listen(8790, async (req, res) => {
+    live = await listen(0, async (req, res) => {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       seen = Buffer.concat(chunks).toString("utf8");
@@ -182,10 +182,14 @@ test("a tempo timeout still prints the trace id from the live post", async () =>
       res.writeHead(202, { "content-type": "application/json" });
       res.end(JSON.stringify({ runId: "11".repeat(8), traceId: posted, backend: "fixture" }));
     });
-    tempo = await listen(3200, (req, res) => {
-      res.writeHead(404);
+    tempo = await listen(0, (req, res) => {
+      res.writeHead(req.url === `/api/traces/${posted}` ? 404 : 500);
       res.end();
     });
+    const livePort = live.address().port;
+    const tempoPort = tempo.address().port;
+    assert.notEqual(livePort, 8790);
+    assert.notEqual(tempoPort, 3200);
     const dir = mkdtempSync(join(tmpdir(), "verify-live-demo-timeout-"));
     const result = await new Promise((resolve) => {
       const child = spawn(process.execPath, [checker], {
@@ -195,6 +199,8 @@ test("a tempo timeout still prints the trace id from the live post", async () =>
           TRACEFLEET_VERIFY_EVID: dir,
           TRACEFLEET_VERIFY_POLL_MS: "400",
           TRACEFLEET_OTLP_ENDPOINT: "",
+          TRACEFLEET_LIVE_RUNS_URL: `http://127.0.0.1:${livePort}/runs`,
+          TRACEFLEET_TEMPO_URL: `http://127.0.0.1:${tempoPort}`,
         },
       });
       let stdout = "";

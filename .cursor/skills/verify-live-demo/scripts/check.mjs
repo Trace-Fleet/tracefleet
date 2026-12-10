@@ -3,10 +3,11 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { grafanaTraceUrl } from "../../../../packages/otel-spine/demo/live-server.mjs";
+import { assertLoopback } from "../../../../packages/otel-spine/demo/paths.mjs";
 import { formatTree } from "../../../../packages/otel-spine/src/spans.js";
 
-const LIVE_RUNS = "http://127.0.0.1:8790/runs";
-const TEMPO_TRACE = "http://127.0.0.1:3200/api/traces";
+const DEFAULT_LIVE_RUNS = "http://127.0.0.1:8790/runs";
+const DEFAULT_TEMPO = "http://127.0.0.1:3200";
 const RUN_BODY = '{"prompt":"reply with exactly: done","backend":"fixture"}';
 const POLL_MS = 250;
 const POLL_BUDGET_MS = 20000;
@@ -26,6 +27,26 @@ const PROBES = [
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function loopbackUrl(value, fallback) {
+  if (typeof value === "string" && value.trim()) {
+    try {
+      return assertLoopback(value.trim());
+    } catch {
+      return assertLoopback(fallback);
+    }
+  }
+  return assertLoopback(fallback);
+}
+
+function liveRunsUrl() {
+  return loopbackUrl(process.env.TRACEFLEET_LIVE_RUNS_URL, DEFAULT_LIVE_RUNS).href;
+}
+
+function tempoTraceUrl(traceId) {
+  const base = loopbackUrl(process.env.TRACEFLEET_TEMPO_URL, DEFAULT_TEMPO);
+  return `${base.origin}/api/traces/${traceId}`;
 }
 
 function idText(value, bytes) {
@@ -313,7 +334,7 @@ async function doctor() {
 async function postRun() {
   let res;
   try {
-    res = await fetch(LIVE_RUNS, {
+    res = await fetch(liveRunsUrl(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: RUN_BODY,
@@ -347,7 +368,7 @@ function pollBudgetMs() {
 }
 
 async function pollTempo(traceId) {
-  const url = `${TEMPO_TRACE}/${traceId}`;
+  const url = tempoTraceUrl(traceId);
   const deadline = Date.now() + pollBudgetMs();
   let last = { spans: [], raw: "" };
   while (true) {
