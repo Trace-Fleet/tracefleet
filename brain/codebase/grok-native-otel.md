@@ -2,7 +2,23 @@
 
 - Two exports use this name. Neither sends spans or parent links.
 - CLI external stream: `GROK_EXTERNAL_OTEL=1` plus `OTEL_LOGS_EXPORTER=otlp` and/or `OTEL_METRICS_EXPORTER=otlp`, `http/protobuf`. Scope `ai.xai.grok_code`. Schema `grok_code.schema.version=v1`. Resource `service.name=grok-cli`. Logs are `grok_code.*`. Metrics are the `grok_code.*` meter. No traces exporter. `OTEL_RESOURCE_ATTRIBUTES` is ignored.
-- `packages/otel-spine/test/fixtures/grok-1.0.100` is a real scrubbed capture. Every log has empty `trace_id` and `span_id`. OTLP logs have no parent span field.
+- `packages/otel-spine/test/fixtures/grok-1.0.106` is the scrubbed capture from il00k on 2026-12-10, grok 1.0.106 (`f5c6f2a85b5a`). Every log has empty `trace_id` and `span_id`. OTLP logs have no parent span field. An inbound TRACEPARENT is ignored. Account email, team identifier, and user identifier are new on this stream, scrubbed from the committed fixture, and dropped before a span or resource is recorded.
+
+## Gaps in the 2026-12-10 capture
+
+| field | what the body has |
+| --- | --- |
+| `vcs.ref.head.revision` | absent; only `is_git_repo` boolean. HEAD sha is not in any body |
+| `artifact.hash` | absent |
+| memory record id | absent; only `memory_enabled` |
+| skill and file versions | absent; only `skill_count`, `plugin_count`, `hook_count`, `mcp_server_count` |
+| `trace_id` / `span_id` | empty. inbound TRACEPARENT ignored |
+| `cursor.*` enterprise export | not in this capture. the local CLI stream is not the Team Settings export, so that remains untested |
+
+Metrics are present in scope `ai.xai.grok_code`: `grok_code.token.usage` by type, `cost.usage`, `turn.count`, `turn.ttft`, `turn.ttfm`, `tool.decision`, `tool.usage`, `session.count`, `startup.*`, `agent_build.*`, `spawn_actor.*`. Data points carry `session.id`, `model`, `tool_name`, and `outcome` only, so they can only join on `session.id`. Metrics replay is not built.
+
+These provenance gaps need another source: the enterprise export, or Tracefleet's own stamping.
+
 - The spine keeps the chief-of-staff → worker trace. One chat span per `prompt.id`, one tool span per `tool_use_id`. A log span id is copied only when its trace id is empty or equals that delegation trace. A different trace id does not open a second tree. `grok_code.subagent` and `grok_code.skill_activated` stay events on the worker. Metrics are not replayed.
 - Enterprise server export (Team Settings, OpenTelemetry Export) posts `/v1/logs` and `/v1/metrics` only. Scope `cursor.telemetry` `0.1.0`. Resource `service.name=cursor`. The wire reference says logs carry no `trace_id` or `span_id`. Delegation joins on `cursor.grok_bot.delegation.target_id` or `success.agentId`, not a span parent. Not wired. No capture in this repo.
 - Agent SDK `OTEL_EXPORTER_OTLP_*` spans are a third stream. They are not this export.

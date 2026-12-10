@@ -65,7 +65,7 @@ pnpm replay
 node .cursor/skills/verify-live-demo/scripts/check.mjs --trace <jsonl path from the replay output>
 ```
 
-`pnpm replay` runs `packages/otel-spine/src/replay.js` on `packages/otel-spine/test/fixtures/grok-1.0.100` and prints `jsonl=...`. `--trace` accepts that JSONL, a JSON array of those span rows, or a Tempo query body (`batches`, `resourceSpans`, or `{ "trace": { "resourceSpans": ... } }`, hex or base64 ids).
+`pnpm replay` runs `packages/otel-spine/src/replay.js` on `packages/otel-spine/test/fixtures/grok-1.0.106` and prints `jsonl=...`. `--trace` accepts that JSONL, a JSON array of those span rows, or a Tempo query body (`batches`, `resourceSpans`, or `{ "trace": { "resourceSpans": ... } }`, hex or base64 ids).
 
 ## Evidence
 

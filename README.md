@@ -25,7 +25,7 @@ pnpm install
 pnpm replay
 ```
 
-`pnpm replay` runs [`packages/otel-spine/src/replay.js`](packages/otel-spine/src/replay.js). It rebuilds the trace from the recorded fixture [`packages/otel-spine/test/fixtures/grok-1.0.100`](packages/otel-spine/test/fixtures/grok-1.0.100). Those records have empty trace and span ids, so the spine assigns ids. The counter in [`createIds`](packages/otel-spine/src/spans.js) starts at 1, and the command prints trace `00000000000000000000000000000001`. It does not call a model.
+`pnpm replay` runs [`packages/otel-spine/src/replay.js`](packages/otel-spine/src/replay.js). It rebuilds the trace from the recorded fixture [`packages/otel-spine/test/fixtures/grok-1.0.106`](packages/otel-spine/test/fixtures/grok-1.0.106). Those records have empty trace and span ids, so the spine assigns ids. The counter in [`createIds`](packages/otel-spine/src/spans.js) starts at 1, and the command prints trace `00000000000000000000000000000001`. It does not call a model.
 
 The command prints the span chain, that trace id, the tree, and `jsonl=<path>`. The file is mode `0600`, at `tracefleet-replay-*/spans.jsonl` under the system temp directory.
 
@@ -64,7 +64,7 @@ Repository copy: [docs/demos/tracefleet-demo-90s.mp4](docs/demos/tracefleet-demo
 
 ```mermaid
 flowchart TD
-  fixture["Scrubbed Grok 1.0.100 log fixture"] --> replay["pnpm replay"]
+  fixture["Scrubbed Grok 1.0.106 log fixture"] --> replay["pnpm replay"]
   replay --> chief["agent span: chief-of-staff"]
   chief --> delegation["subagent span: worker"]
   delegation --> env["TRACEPARENT and TRACESTATE"]
@@ -128,7 +128,7 @@ Type a prompt and press Run. The page opens a chief-of-staff span, hands the wor
 
 `invoke_agent chief-of-staff` > `subagent worker` > `invoke_agent worker` > `chat` > `execute_tool`
 
-`fixture` replays `packages/otel-spine/test/fixtures/grok-1.0.100` and does not call a model. Event gaps follow that capture's timestamps (a single gap is capped at 10 seconds). `grok` spawns the CLI headless, the same way `live-demo.mjs` does, and streams its stdout. The log receiver binds `127.0.0.1` and `TRACEFLEET_LOG_PORT`, or an ephemeral port when that variable is unset. Tempo listens for OTLP HTTP on `127.0.0.1:4319`, so the page and Tempo can both stay up.
+`fixture` replays `packages/otel-spine/test/fixtures/grok-1.0.106` and does not call a model. Event gaps follow that capture's timestamps (a single gap is capped at 10 seconds). `grok` spawns the CLI headless, the same way `live-demo.mjs` does, and streams its stdout. The log receiver binds `127.0.0.1` and `TRACEFLEET_LOG_PORT`, or an ephemeral port when that variable is unset. Tempo listens for OTLP HTTP on `127.0.0.1:4319`, so the page and Tempo can both stay up.
 
 ```sh
 pnpm live
