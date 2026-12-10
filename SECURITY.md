@@ -14,7 +14,7 @@ Do not commit `.env`, DSNs, tokens, private keys, or identity attributes. `.env.
 
 `pnpm replay` does not listen. It writes `spans.jsonl` with mode `0600` under the system temp directory. OTLP export runs only when `TRACEFLEET_OTLP_ENDPOINT` is set to an `http` or `https` traces URL.
 
-`pnpm live` listens on `127.0.0.1` and a free port (`8790`, or `TRACEFLEET_LIVE_PORT`, or another loopback port if that one is taken). The grok backend also listens on `127.0.0.1` for OTLP logs. That port is `TRACEFLEET_LOG_PORT`, or an ephemeral port when the variable is unset. It is not `4318`. A set `TRACEFLEET_OTLP_ENDPOINT` must be a loopback `http` or `https` URL. Live JSONL is mode `0600` under the tracefleet state directory, outside the repository.
+`pnpm live` listens on `127.0.0.1` and a free port (`8790`, or `TRACEFLEET_LIVE_PORT`, or another loopback port if that one is taken). The grok backend also listens on `127.0.0.1` for OTLP logs. That port is `TRACEFLEET_LOG_PORT`, or an ephemeral port when the variable is unset. A set `TRACEFLEET_OTLP_ENDPOINT` must be a loopback `http` or `https` URL. Live JSONL is mode `0600` under the tracefleet state directory, outside the repository.
 
 `ops/bin/xdg-open` starts Chrome with remote debugging on `127.0.0.1` and port `9322`, unless `TRACEFLEET_CDP_PORT` or `TRACEFLEET_CDP_URL` is set. Any local process can connect to that port. The profile is not the everyday browser profile.
 

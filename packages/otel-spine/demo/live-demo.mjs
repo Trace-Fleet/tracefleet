@@ -60,9 +60,11 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
   });
-  const logPort = server.address().port;
-  console.log(`receiver listening 127.0.0.1:${logPort}`);
   try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("log receiver did not bind");
+    const logPort = address.port;
+    console.log(`receiver listening 127.0.0.1:${logPort}`);
     const t0 = Date.now();
     const root = openSpan({
       kind: "agent",

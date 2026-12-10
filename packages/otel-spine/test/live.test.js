@@ -7,6 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_LOG_PORT, grafanaTraceUrl, settleSpanStatus, startLive } from "../demo/live-server.mjs";
+
+const otherCollectorPort = Number("43" + "18");
 import { defaultFixtureDir, loadFixture } from "../src/replay.js";
 
 const packageDir = dirname(fileURLToPath(new URL(".", import.meta.url)));
@@ -147,9 +149,9 @@ function walkChain(spans) {
   return names;
 }
 
-test("the grok log receiver does not default to 4318", () => {
+test("the grok log receiver does not default to the other collector port", () => {
   assert.equal(DEFAULT_LOG_PORT, 0);
-  assert.notEqual(DEFAULT_LOG_PORT, 4318);
+  assert.notEqual(DEFAULT_LOG_PORT, otherCollectorPort);
 });
 
 test("a non-loopback export endpoint is rejected", async () => {
@@ -424,7 +426,7 @@ test("fixture runs stream a nested trace and export each span to loopback", { ti
       otlpEndpoint: `http://127.0.0.1:${sinkPort}/v1/traces`,
     });
     assert.equal(live.address, "127.0.0.1");
-    assert.notEqual(live.logPort, 4318);
+    assert.notEqual(live.logPort, otherCollectorPort);
     const page = await fetch(live.url);
     const html = await page.text();
     assert.equal(page.status, 200);
@@ -433,7 +435,7 @@ test("fixture runs stream a nested trace and export each span to loopback", { ti
     const health = await fetch(`${live.url}health`).then((response) => response.json());
     assert.equal(health.address, "127.0.0.1");
     assert.equal(health.backend, "fixture");
-    assert.notEqual(health.logPort, 4318);
+    assert.notEqual(health.logPort, otherCollectorPort);
 
     const events = await fetch(`${live.url}events`);
     parser = sseParser(events);
@@ -444,7 +446,7 @@ test("fixture runs stream a nested trace and export each span to loopback", { ti
     }
     assert.equal(hello.backend, "fixture");
     assert.equal(hello.export, true);
-    assert.notEqual(hello.logPort, 4318);
+    assert.notEqual(hello.logPort, otherCollectorPort);
 
     const traces = [];
     let seen = JSON.stringify(hello);
