@@ -182,6 +182,26 @@ function runSystemdCommand(command, home, env) {
   });
 }
 
+test("stop disables the unit and start enables it", () => {
+  const text = readFileSync(unitPath, "utf8");
+  assert.match(text, /^WantedBy=default\.target$/m);
+  const enable = text.split("\n").find((line) => line.startsWith("ExecStartPre=") && line.includes("systemctl --user enable noodle-tracefleet.service"));
+  assert.ok(enable);
+  const disable = unitValue(text, "ExecStop");
+  const home = mkdtempSync(join(tmpdir(), "unit-enable-"));
+  const log = join(home, "systemctl.log");
+  mkdirSync(join(home, "bin"));
+  writeExec(join(home, "bin", "systemctl"), `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shQuote(log)}\n`);
+  let ran = runSystemdCommand(enable.slice("ExecStartPre=".length), home, {});
+  assert.equal(ran.status, 0, ran.stderr);
+  ran = runSystemdCommand(disable, home, {});
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(
+    readFileSync(log, "utf8"),
+    "--user enable noodle-tracefleet.service\n--user disable noodle-tracefleet.service\n",
+  );
+});
+
 test("ExecStopPost closes the dashboard on every stop result", () => {
   const text = readFileSync(unitPath, "utf8");
   const command = unitValue(text, "ExecStopPost");
