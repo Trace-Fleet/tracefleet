@@ -69,12 +69,12 @@ Status: done.
 - Days 1–4: Foundation (steps 1–8). Status: done.
 - Days 5–8: Alias-sync CLI + verification loop proven (one PR ships on evidence alone). Status: done.
 - Days 9–12: otel spine, GenAI and delegation attributes, W3C propagation. Status: the spine replays chief-of-staff → worker from Grok CLI external logs (`packages/otel-spine`, fixture `grok-1.0.100`). Those logs have empty trace and span ids. There is no native span tree to consume. Metrics are not replayed. The enterprise `cursor.*` export is also logs and metrics without trace ids, and it is not wired. A cloud agent could not run `grok`, so a new real capture was not taken. `packages/otel-spine/demo/live-demo.mjs` posts finished spans to `http://127.0.0.1:4319/v1/traces`.
-- Days 13–15: Replay dashboard + 90-second demo video + kill-switch test. Status: dashboard done (#5, 1047bc5), 90-second video done (#9, 1201a62), kill-switch retest done (docs/evidence/milestone-1.md, 2026-12-07). Open: proof of no data loss on stop (statechart model and adversarial review in progress).
+- Days 13–15: Replay dashboard + 90-second demo video + kill-switch test. Status: dashboard done (#5, 1047bc5), 90-second video done (#9, 1201a62), kill-switch retest done (docs/evidence/milestone-1.md, 2026-12-07). Kill-switch TLA+ model and il00k replay done ([docs/kill-switch-model/](docs/kill-switch-model/)). Confirmed: clean stop ~0.54 s, no data loss, findings 6 and 7. Not reproduced: finding 2 in 1 attempt. Not exercised: findings 1, 4, 5, SIGKILL paths.
 - Grok for Builders application: confirmed submitted as of 2026-12-09 (Ryan).
 
 ### potetos-for-everyone skills to pull in when needed
 - These skills exist in potetos-for-everyone (TheOnlyFusionCube/potetos-for-everyone, main at 79595c9, version 0.1.0) but are not in the repo's committed `.agents/skills`. Pull them in only when a PoC step needs them.
-  - statechart: in use for the kill switch's stop and drain model (PoC days 13–15 prep), to back the no-data-loss claim.
+  - statechart: kill-switch stop and drain model and the 2026-12-10 il00k replay are in [docs/kill-switch-model/](docs/kill-switch-model/). Replay done. Confirmed: clean stop ~0.54 s, no data loss, findings 6 and 7. Not reproduced: finding 2 in 1 attempt. Not exercised: findings 1, 4, 5, SIGKILL paths.
   - benchmark-checklist and principle-explain-the-number: measure tracing overhead and report the numbers honestly.
 - The two verification skills already committed in `.agents/skills`, create-verification-skill and maintain-verification-skill, differ from the potetos-for-everyone 79595c9 copies. Diff them before PoC days 5–8 (the alias-sync verification loop), and do not swap them blindly. Status: not verified (skipped; no record that the diff was done).
 
@@ -95,4 +95,4 @@ Fresh Omarchy install and USB boot; GitHub org/repo creation and access grants; 
 2. Take a fresh real Grok capture on il00k to replace the grok-1.0.100 fixture, and record which provenance fields it actually carries (`vcs.ref.head.revision`, `artifact.hash`, a memory record id).
 3. Close or record the remaining days 9–12 gaps: memory ids (the native stream has only `memory_enabled`), skill and file versions (absent in 1.0.100), metrics replay (not replayed), and the enterprise `cursor.*` export (not wired; no trace ids).
 4. Run the live-demo verification skill (#22) against the real stack on il00k, then gate it.
-5. Days 13–15 prep: the kill-switch statechart model and adversarial review, which back the no-data-loss claim.
+5. Kill-switch TLA+ model and il00k replay are done: [docs/kill-switch-model/](docs/kill-switch-model/). Confirmed: clean stop ~0.54 s, no data loss, findings 6 and 7. Not reproduced: finding 2 in 1 attempt. Not exercised: findings 1, 4, 5, SIGKILL paths.
