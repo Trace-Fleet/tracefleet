@@ -1,6 +1,7 @@
 # Live demo
 
 - `pnpm live` serves one loopback page (`8790`, or `TRACEFLEET_LIVE_PORT`, else a free port). Run sends a prompt. Each run is its own trace.
+- The milestone-1 check is [`.cursor/skills/verify-live-demo`](../../.cursor/skills/verify-live-demo/SKILL.md). It posts the fixture prompt, polls Tempo at `127.0.0.1:3200`, and checks five spans plus a `tracefleet.prov.relation=used` link. `pnpm replay` JSONL is the stand-in when Tempo is down.
 - The tree matches replay: chief-of-staff, subagent worker, worker, chat, execute_tool. The page follows span start and end over Server-Sent Events, plus worker output.
 - Backend `grok` spawns the grok CLI. Its OTLP log port is `TRACEFLEET_LOG_PORT` or ephemeral.
 - Backend `fixture` replays `packages/otel-spine/test/fixtures/grok-1.0.100` with that capture's gaps. It does not call a model. Default is `grok` when that executable is on `PATH`, otherwise `fixture`.

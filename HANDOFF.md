@@ -62,6 +62,7 @@ Status: done.
 - Decision Replay dashboard (Grafana): click a chief-of-staff span, see the full delegation tree.
 - Grafana 13 does not bundle the Tempo datasource. `preinstall_disabled` stays true. `ops/bin/tracefleet-observability ensure-plugin` installs catalog plugin `tempo` at the version in `ops/observability/grafana/tempo-plugin.version` (13.5.1) into the state plugins directory when that version is absent. `tracefleet-grafana.service` runs it before `grafana server`. `--uninstall` does not delete state.
 - The replay dashboard's traces panel uses `queryType` `traceId` and a time range of `now-6h` to `now`. `tracefleet-observability verify <trace-id>` posts that stored target to Grafana `/api/ds/query`.
+- Milestone-1 demo check: [`.cursor/skills/verify-live-demo/SKILL.md`](.cursor/skills/verify-live-demo/SKILL.md). One command posts the fixture run to the live demo, polls Tempo, and checks the five-span tree plus a `tracefleet.prov.relation=used` link.
 - `pnpm replay` and the live fixture backend shift captured event times onto the run clock. Relative offsets and parent links stay as recorded.
 - Kill switch: `systemctl --user stop noodle-tracefleet.service`. The Hyprland fleet-stop / fleet-start hotkeys were dropped (Ryan, 2026-12-10).
 
