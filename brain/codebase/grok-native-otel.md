@@ -8,8 +8,8 @@
 
 | field | what the body has |
 | --- | --- |
-| `vcs.ref.head.revision` | absent; only `is_git_repo` boolean. HEAD sha is not in any body |
-| `artifact.hash` | absent |
+| `vcs.ref.head.revision` | absent from the body; only `is_git_repo` boolean. Replay stamps `git rev-parse HEAD` from the working directory onto the chief-of-staff span and onto `used` links that have no revision of their own |
+| `artifact.hash` | absent. Not inferred: the stream does not name a skill or a file |
 | memory record id | absent; only `memory_enabled` |
 | skill and file versions | absent; only `skill_count`, `plugin_count`, `hook_count`, `mcp_server_count` |
 | `trace_id` / `span_id` | empty. inbound TRACEPARENT ignored |
@@ -17,7 +17,7 @@
 
 Metrics are present in scope `ai.xai.grok_code`: `grok_code.token.usage` by type, `cost.usage`, `turn.count`, `turn.ttft`, `turn.ttfm`, `tool.decision`, `tool.usage`, `session.count`, `startup.*`, `agent_build.*`, `spawn_actor.*`. Data points carry `session.id`, `model`, `tool_name`, and `outcome` only, so they can only join on `session.id`. Metrics replay is not built.
 
-These provenance gaps need another source: the enterprise export, or Tracefleet's own stamping.
+`packages/otel-spine/src/stamp.js` reads the working directory. `replayRecords` uses the process cwd. Live grok uses the `--cwd` directory. Live fixture uses the run directory. A directory that is not a git worktree is left unstamped. `vcs.repository.url.full` is set only when `origin` is an http(s) URL or a `git@host:path` URL with no userinfo. Skill-file `artifact.hash`, memory record ids, and the enterprise export still need another source.
 
 - The spine keeps the chief-of-staff → worker trace. One chat span per `prompt.id`, one tool span per `tool_use_id`. A log span id is copied only when its trace id is empty or equals that delegation trace. A different trace id does not open a second tree. `grok_code.subagent` and `grok_code.skill_activated` stay events on the worker. Metrics are not replayed.
 - Enterprise server export (Team Settings, OpenTelemetry Export) posts `/v1/logs` and `/v1/metrics` only. Scope `cursor.telemetry` `0.1.0`. Resource `service.name=cursor`. The wire reference says logs carry no `trace_id` or `span_id`. Delegation joins on `cursor.grok_bot.delegation.target_id` or `success.agentId`, not a span parent. Not wired. No capture in this repo.

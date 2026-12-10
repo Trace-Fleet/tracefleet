@@ -9,6 +9,7 @@ import { configuredOtlpEndpoint, createExporter } from "./export.js";
 import { publicAttributes } from "./identity.js";
 import { applyProvenance } from "./provenance.js";
 import { createIds, formatChain, formatTree, openSpan } from "./spans.js";
+import { applyWorktreeStamp, readWorktree } from "./stamp.js";
 import { delegatorFromTracestate, parentFromEnv, spanStartFromTracestate, traceEnv } from "./traceparent.js";
 
 const FIXTURE_FILES = ["003_v__logs.bin", "005_v__logs.bin"];
@@ -88,6 +89,7 @@ export function replayRecords(records, {
   exporter = null,
   eventTarget,
   originUnixNano = null,
+  cwd = process.cwd(),
 } = {}) {
   const source = Array.isArray(records) ? records : [];
   const origin = originUnixNano ?? (BigInt(Date.now()) * 1000000n).toString();
@@ -120,6 +122,7 @@ export function replayRecords(records, {
   const spans = [root, delegation, ...worker.spans];
   applyProvenance(spans);
   for (const span of spans) span.resource = resource;
+  applyWorktreeStamp(spans, readWorktree(cwd));
   if (exporter) {
     for (const span of spans) exporter.exportSpan(span);
   }
