@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -229,6 +229,83 @@ test("an unacked stop does not drain the next start", async () => {
   } finally {
     launched.child.kill("SIGKILL");
   }
+});
+
+function git(dir, args) {
+  const result = spawnSync("git", [
+    "-C",
+    dir,
+    "-c",
+    "user.email=cook@example.com",
+    "-c",
+    "user.name=cook",
+    "-c",
+    "commit.gpgsign=false",
+    ...args,
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 0, `${args.join(" ")}\n${result.stderr}`);
+  return result.stdout.trim();
+}
+
+function shQuote(value) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+function deleteCookStub(paths) {
+  const removals = paths.map((path) => `git worktree remove --force ${shQuote(path)}`).join("\n    ");
+  return `#!/bin/sh
+set -eu
+runtime="$PWD/.noodle"
+mkdir -p "$runtime"
+printf '%s\\n' start >> "$runtime/cycle.log"
+while true; do
+  if [ -f "$runtime/control.ndjson" ] && grep -q '"action":"stop-all"' "$runtime/control.ndjson"; then
+    ${removals}
+    git branch -D cook-1
+    git branch -D merged-cook
+    printf '%s\\n' deleted >> "$runtime/cycle.log"
+    exit 0
+  fi
+  sleep 0.05
+done
+`;
+}
+
+test("SIGTERM keeps an unmerged cook commit on its branch", async () => {
+  const cookPath = mkdtempSync(join(tmpdir(), "cook-branch-"));
+  const mergedPath = mkdtempSync(join(tmpdir(), "cook-merged-"));
+  const { dir, bin } = project(deleteCookStub([cookPath, mergedPath]));
+  git(dir, ["init", "-q", "-b", "master"]);
+  writeFileSync(join(dir, "README"), "init\n");
+  git(dir, ["add", "README"]);
+  git(dir, ["commit", "-qm", "init"]);
+  rmSync(cookPath, { recursive: true, force: true });
+  git(dir, ["worktree", "add", "-q", "-b", "cook-1", cookPath]);
+  writeFileSync(join(cookPath, "partial-report.md"), "kept\n");
+  git(cookPath, ["add", "partial-report.md"]);
+  git(cookPath, ["commit", "-qm", "report"]);
+  const sha = git(cookPath, ["rev-parse", "HEAD"]);
+  rmSync(mergedPath, { recursive: true, force: true });
+  git(dir, ["worktree", "add", "-q", "-b", "merged-cook", mergedPath]);
+  const launched = spawnLaunch(dir, bin, {});
+  const logPath = join(dir, ".noodle", "cycle.log");
+  try {
+    await waitFor(() => countLines(logPath, "start") >= 1, 5000);
+    launched.child.kill("SIGTERM");
+    const result = await exitCode(launched.child);
+    assert.equal(result.signal, null);
+    assert.equal(result.code, 0, launched.output().stderr);
+    await waitFor(() => countLines(logPath, "deleted") >= 1, 5000);
+  } finally {
+    launched.child.kill("SIGKILL");
+  }
+  assert.equal(git(dir, ["rev-parse", "refs/heads/cook-1"]), sha);
+  assert.equal(git(dir, ["rev-parse", "refs/tracefleet/recovery/cook-1"]), sha);
+  assert.equal(git(dir, ["show", "cook-1:partial-report.md"]), "kept");
+  const merged = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "refs/heads/merged-cook"], { encoding: "utf8" });
+  assert.notEqual(merged.status, 0);
+  const mergedRecovery = spawnSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", "refs/tracefleet/recovery/merged-cook"], { encoding: "utf8" });
+  assert.notEqual(mergedRecovery.status, 0);
 });
 
 test("a cycle that fails on its own still exits non-zero", async () => {
