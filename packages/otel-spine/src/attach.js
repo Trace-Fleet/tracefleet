@@ -1,5 +1,5 @@
 import { knownProviderFromModel } from "./degrade.js";
-import { publicAttributes } from "./identity.js";
+import { recordedAttributes } from "./provenance.js";
 import { considerTime, enclose, openSpan } from "./spans.js";
 
 const SPAN_ID = /^[0-9a-f]{16}$/;
@@ -153,12 +153,16 @@ export function createGrokSession(agent, ids, eventTarget = EVENT_TARGET, hints 
   return {
     apply(record) {
       const span = place(record);
+      const recorded = recordedAttributes(record.attributes);
       span.events.push({
         name: record.eventName,
         sequence: record.sequence,
         timeUnixNano: record.timeUnixNano,
-        attributes: publicAttributes(record.attributes),
+        attributes: recorded.attributes,
       });
+      if (recorded.ref && !span.attributes["gen_ai.input.messages_ref"]) {
+        span.attributes["gen_ai.input.messages_ref"] = recorded.ref;
+      }
       considerTime(span, record.timeUnixNano);
       if (record.eventName === "grok_code.api_request") {
         const bucket = usage.get(span) ?? { input_tokens: 0, output_tokens: 0, cost_usd_micros: 0 };

@@ -33,6 +33,7 @@ export function serializeSpan(span) {
       timeUnixNano: event.timeUnixNano,
       attributes: publicAttributes(event.attributes),
     })),
+    links: serializeLinks(span.links),
     startTimeUnixNano: span.startTimeUnixNano ?? "0",
     endTimeUnixNano: span.endTimeUnixNano ?? span.startTimeUnixNano ?? "0",
   };
@@ -40,6 +41,14 @@ export function serializeSpan(span) {
   const status = otlpStatus(span.status);
   if (status) row.status = { code: span.status.code, ...(status.message ? { message: status.message } : {}) };
   return row;
+}
+
+function serializeLinks(links) {
+  return (Array.isArray(links) ? links : []).map((link) => ({
+    traceId: link.traceId,
+    spanId: link.spanId,
+    attributes: publicAttributes(link.attributes),
+  }));
 }
 
 function otlpStatus(status) {
@@ -74,6 +83,11 @@ function otlpPayload(span) {
                   timeUnixNano: event.timeUnixNano ?? row.startTimeUnixNano,
                   name: event.name,
                   attributes: otlpAttributes(event.attributes),
+                })),
+                links: (row.links ?? []).map((link) => ({
+                  traceId: link.traceId,
+                  spanId: link.spanId,
+                  attributes: otlpAttributes(link.attributes),
                 })),
                 ...(status ? { status } : {}),
               },

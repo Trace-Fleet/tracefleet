@@ -28,8 +28,25 @@ const SPAN_ATTRIBUTES = {
   }),
   skill: (spec) => ({
     "tracefleet.skill.name": spec.skillName,
+    "gen_ai.skill.name": spec.skillName,
+    "gen_ai.skill.source.uri": textOrUndefined(spec.sourceUri),
+    "vcs.ref.head.revision": textOrUndefined(spec.revision),
+    "vcs.repository.url.full": textOrUndefined(spec.repositoryUrl),
+    "artifact.hash": textOrUndefined(spec.hash),
   }),
 };
+
+function textOrUndefined(value) {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function withConversation(attributes) {
+  const session = attributes["tracefleet.session.id"];
+  if (typeof session === "string" && session.length > 0 && attributes["gen_ai.conversation.id"] == null) {
+    attributes["gen_ai.conversation.id"] = session;
+  }
+  return attributes;
+}
 
 export function createIds(start = 1) {
   let next = start;
@@ -94,8 +111,9 @@ export function openSpan({
     parentSpanId: parent?.spanId ?? null,
     name: spanName(kind, spec),
     kind,
-    attributes: publicAttributes({ ...SPAN_ATTRIBUTES[kind](spec), ...attributes }),
+    attributes: withConversation(publicAttributes({ ...SPAN_ATTRIBUTES[kind](spec), ...attributes })),
     events: [],
+    links: [],
     startTimeUnixNano: timeUnixNano,
     endTimeUnixNano: timeUnixNano,
     traceState: traceState ?? parent?.traceState ?? null,

@@ -5,6 +5,7 @@ import http from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  applyProvenance,
   createExporter,
   decodeExportLogs,
   openSpan,
@@ -153,6 +154,7 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
     }
     const resource = publicAttributes(records.find((rec) => rec.resource)?.resource ?? {});
     const spans = [root, delegation, ...worker.spans];
+    applyProvenance(spans);
     for (const span of spans) {
       span.resource = resource;
       exporter.exportSpan(span);
