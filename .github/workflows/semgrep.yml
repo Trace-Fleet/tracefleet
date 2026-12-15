@@ -46,8 +46,8 @@ jobs:
           BASELINE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -eu
-          args=(--config p/default --config p/github-actions --metrics=off --disable-version-check --error)
           if [ -n "${BASELINE}" ]; then
-            args+=(--baseline-commit "${BASELINE}")
+            semgrep scan --config p/default --config p/github-actions --metrics=off --disable-version-check --error --baseline-commit "${BASELINE}"
+          else
+            semgrep scan --config p/default --config p/github-actions --metrics=off --disable-version-check --error
           fi
-          semgrep scan "${args[@]}"
