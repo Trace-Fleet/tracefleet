@@ -2,17 +2,15 @@
 name: Semgrep
 
 on:
-  # Scan changed files in PRs (diff-aware scanning):
+  # Pull requests fail only on findings that are new since the base commit.
   pull_request: {}
   # Scan on-demand through GitHub Actions interface:
   workflow_dispatch: {}
-  # Scan mainline branches if there are changes to .github/workflows/semgrep.yml:
+  # Full scan of the default branches.
   push:
     branches:
       - main
       - master
-    paths:
-      - .github/workflows/semgrep.yml
   # Schedule the CI job (this method uses cron syntax):
   schedule:
     - cron: '43 6 * * *' # Daily at 06:43 UTC, shifted from the sample 17:20 slot.
@@ -22,14 +20,14 @@ permissions:
 
 jobs:
   semgrep:
-    # User definable name of this GitHub Actions job.
     name: semgrep/ci
-    # If you are self-hosting, change the following `runs-on` value:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     container:
-      # A Docker image with Semgrep installed. Do not change this.
-      image: semgrep/semgrep
+      # semgrep/semgrep:latest on 2026-12-15, Semgrep 1.188.0.
+      # Index digest. Update it on purpose. Do not float the tag.
+      image: semgrep/semgrep@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
 
     # Skip any PR created by dependabot to avoid permission issues:
     if: (github.actor != 'dependabot[bot]')
@@ -37,10 +35,19 @@ jobs:
     steps:
       # Fetch project source with GitHub Actions Checkout. Pinned from tag v6.1.0.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-      # Run the "semgrep ci" command on the command line of the docker image.
-      - run: semgrep ci
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Community Edition scan. No SEMGREP_APP_TOKEN.
+      # p/default and p/github-actions are public registry rulesets.
+      # --config auto would log this repository URL with the registry.
+      - name: Semgrep Community Edition scan
         env:
-          # Connect to Semgrep AppSec Platform through your SEMGREP_APP_TOKEN.
-          # Generate a token from Semgrep AppSec Platform > Settings
-          # and add it to your GitHub secrets.
-          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+          BASELINE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          args=(--config p/default --config p/github-actions --metrics=off --disable-version-check --error)
+          if [ -n "${BASELINE}" ]; then
+            args+=(--baseline-commit "${BASELINE}")
+          fi
+          semgrep scan "${args[@]}"
