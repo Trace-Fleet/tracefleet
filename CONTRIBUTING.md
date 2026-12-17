@@ -35,7 +35,7 @@ Pull requests against `main` run these GitHub Actions workflows:
 | [`.github/workflows/dependency-review.yml`](.github/workflows/dependency-review.yml) | Dependency review on the PR diff |
 | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) | CodeQL (also on push to `main` and weekly) |
 | [`.github/workflows/semgrep.yml`](.github/workflows/semgrep.yml) | Semgrep (also daily and on push when that workflow file changes) |
-| [`.github/workflows/workflow-lint.yml`](.github/workflows/workflow-lint.yml) | actionlint and zizmor on `.github/**` changes (also weekly) |
+| [`.github/workflows/workflow-lint.yml`](.github/workflows/workflow-lint.yml) | actionlint and zizmor on every PR and push to `main` (also weekly) |
 
 `workflow-lint` pins third-party actions to full commit SHAs, runs zizmor offline, uploads SARIF to code scanning, then re-runs zizmor in plain mode so the job fails on findings. Run the same gate locally when you edit workflows: `actionlint` and `zizmor --offline .github`.
 
