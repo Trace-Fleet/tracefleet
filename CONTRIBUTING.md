@@ -35,11 +35,11 @@ Pull requests against `main` run these GitHub Actions workflows:
 | [`.github/workflows/dependency-review.yml`](.github/workflows/dependency-review.yml) | Dependency review on the PR diff |
 | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) | CodeQL (also on push to `main` and weekly) |
 | [`.github/workflows/semgrep.yml`](.github/workflows/semgrep.yml) | Semgrep Community Edition (also on push to `main`/`master` and daily). Pull requests baseline against the merge base so only new findings fail. |
-| [`.github/workflows/workflow-lint.yml`](.github/workflows/workflow-lint.yml) | actionlint and zizmor on `.github/**` changes (also weekly) |
+| [`.github/workflows/workflow-lint.yml`](.github/workflows/workflow-lint.yml) | actionlint and zizmor on every PR and push to `main` (also weekly) |
 
 Every `github/codeql-action/*` step in a workflow must use the same full commit SHA. A mixed init/analyze pin fails Analyze with a version mismatch. Dependabot groups those updates under `codeql-action` in [`.github/dependabot.yml`](.github/dependabot.yml) so they arrive in one PR.
 
-`workflow-lint` pins third-party actions to full commit SHAs, runs zizmor offline, uploads SARIF to code scanning, then re-runs zizmor in plain mode so the job fails on findings. Run the same gate locally when you edit workflows: `actionlint` and `zizmor --offline .github`.
+`workflow-lint` pins third-party actions to full commit SHAs, runs zizmor offline, uploads SARIF to code scanning, then re-runs zizmor in plain mode so the job fails on findings. SARIF upload is skipped on `push` events where `github.actor` is `dependabot[bot]` (read-only token); the fail-on-findings step still runs. Run the same gate locally when you edit workflows: `actionlint` and `zizmor --offline .github`.
 
 ## Merge gate
 
