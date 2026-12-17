@@ -37,7 +37,7 @@ Pull requests against `main` run these GitHub Actions workflows:
 | [`.github/workflows/semgrep.yml`](.github/workflows/semgrep.yml) | Semgrep (also daily and on push when that workflow file changes) |
 | [`.github/workflows/workflow-lint.yml`](.github/workflows/workflow-lint.yml) | actionlint and zizmor on every PR and push to `main` (also weekly) |
 
-`workflow-lint` pins third-party actions to full commit SHAs, runs zizmor offline, uploads SARIF to code scanning, then re-runs zizmor in plain mode so the job fails on findings. Run the same gate locally when you edit workflows: `actionlint` and `zizmor --offline .github`.
+`workflow-lint` pins third-party actions to full commit SHAs, runs zizmor offline, uploads SARIF to code scanning, then re-runs zizmor in plain mode so the job fails on findings. SARIF upload is skipped on `push` events where `github.actor` is `dependabot[bot]` (read-only token); the fail-on-findings step still runs. Run the same gate locally when you edit workflows: `actionlint` and `zizmor --offline .github`.
 
 ## Merge gate
 
