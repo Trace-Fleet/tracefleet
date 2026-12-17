@@ -34,7 +34,7 @@ Pull requests against `main` run these GitHub Actions workflows:
 | [`.github/workflows/regression-test.yml`](.github/workflows/regression-test.yml) | `fix:` commits include a regression test (or `no-regression-test`) |
 | [`.github/workflows/dependency-review.yml`](.github/workflows/dependency-review.yml) | Dependency review on the PR diff |
 | [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) | CodeQL (also on push to `main` and weekly) |
-| [`.github/workflows/semgrep.yml`](.github/workflows/semgrep.yml) | Semgrep (also daily and on push when that workflow file changes) |
+| [`.github/workflows/semgrep.yml`](.github/workflows/semgrep.yml) | Semgrep Community Edition (also on push to `main`/`master` and daily). Pull requests baseline against the merge base so only new findings fail. |
 | [`.github/workflows/workflow-lint.yml`](.github/workflows/workflow-lint.yml) | actionlint and zizmor on `.github/**` changes (also weekly) |
 
 Every `github/codeql-action/*` step in a workflow must use the same full commit SHA. A mixed init/analyze pin fails Analyze with a version mismatch. Dependabot groups those updates under `codeql-action` in [`.github/dependabot.yml`](.github/dependabot.yml) so they arrive in one PR.
