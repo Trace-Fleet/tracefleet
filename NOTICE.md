@@ -163,24 +163,23 @@ Licenses are the `license` field on each package's npm registry page for the ver
 
 | Package | Range | Locked | License |
 | --- | --- | --- | --- |
-| `@sentry/node` | `^11.23.0` (`packages/telemetry/package.json`) | 11.23.0 | MIT |
+| `@sentry/node` | `^11.25.0` (`packages/telemetry/package.json`) | 11.25.0 | MIT |
 
 `packages/otel-spine/package.json`, `apps/alias-sync/package.json`, and the root `package.json` have no `dependencies`. Root `packageManager` is `pnpm@12.26.0`.
 
-The published `@sentry/node@11.23.0` LICENSE is MIT, `Copyright (c) 2023 Functional Software, Inc. dba Sentry`, and its third-party paragraph says the `sentry` CLI dependency is FSL-1.1-Apache-2.0. That CLI is the lockfile package `sentry@0.50.0` below. <https://cdn.jsdelivr.net/npm/@sentry/node@11.23.0/LICENSE>
+The published `@sentry/node@11.25.0` LICENSE is MIT, `Copyright (c) 2023 Functional Software, Inc. dba Sentry`, and its third-party paragraph says the `sentry` CLI dependency is FSL-1.1-Apache-2.0. That CLI is the lockfile package `sentry@0.50.0` below. <https://cdn.jsdelivr.net/npm/@sentry/node@11.25.0/LICENSE>
 
-### Transitive, from the lockfile, required by `@sentry/node@11.23.0`
+### Transitive, from the lockfile, required by `@sentry/node@11.25.0`
 
 | Package | License |
 | --- | --- |
 | `@opentelemetry/api@1.10.0` | Apache-2.0 |
-| `@sentry/bundler-plugins@11.23.0` | MIT |
-| `@sentry/conventions@0.37.0` | MIT |
-| `@sentry/core@11.23.0` | MIT |
-| `@sentry/opentelemetry@11.23.0` | MIT |
-| `@sentry/server-runtime-injection@11.23.0` | MIT |
-| `@sentry/server-utils@11.23.0` | MIT |
-| `dotenv@17.4.2` | BSD-2-Clause |
+| `@sentry/bundler-plugins@11.25.0` | MIT |
+| `@sentry/conventions@0.38.0` | MIT |
+| `@sentry/core@11.25.0` | MIT |
+| `@sentry/opentelemetry@11.25.0` | MIT |
+| `@sentry/server-runtime-injection@11.25.0` | MIT |
+| `@sentry/server-utils@11.25.0` | MIT |
 | `glob@14.0.7` | BlueOak-1.0.0 |
 | `minimatch@11.0.10` | BlueOak-1.0.0 |
 | `brace-expansion@5.1.2` | MIT |

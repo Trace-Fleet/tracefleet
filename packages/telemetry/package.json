@@ -12,6 +12,6 @@
     "smoke": "node src/smoke.js"
   },
   "dependencies": {
-    "@sentry/node": "^11.23.0"
+    "@sentry/node": "^11.25.0"
   }
 }
