@@ -28,6 +28,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Changed
 
+- `pnpm-workspace.yaml` sets `blockExoticSubdeps: true`, `minimumReleaseAge: 10080`, and `trustPolicy: no-downgrade` so the Semgrep pnpm rulesets pass on a full tree scan.
 - `adapters/backlog-sync` builds the tags JSON array without mutating `IFS` globally.
 - `@sentry/node` from 11.23.0 to 11.25.0; refresh NOTICE lockfile inventory.
 - `actions/dependency-review-action` from 4.9.0 to 5.0.1 (pinned SHA).
