@@ -25,7 +25,7 @@ Before marking any PR ready or merging it, and immediately before that action:
 1. Fetch the unresolved Bugbot review threads on the exact head commit.
 2. Fetch the open code-scanning (CodeQL) alerts on the PR.
 3. If either list is non-empty, stop, report the findings verbatim, and do not mark ready or merge until they are fixed or explicitly waived by Ryan.
-Checks green is not sufficient evidence. The gate is: checks green AND zero unresolved Bugbot findings AND zero open code-scanning alerts on this head, inspected immediately before the merge action. CI workflow inventory: [CONTRIBUTING.md](CONTRIBUTING.md#ci-checks).
+Checks green is not sufficient evidence. The gate is: checks green AND zero unresolved Bugbot findings AND zero open code-scanning alerts on this head, inspected immediately before the merge action. CI workflow inventory: [CONTRIBUTING.md](CONTRIBUTING.md#ci-checks). CodeQL requires one shared `github/codeql-action/*` SHA per workflow; Dependabot groups those bumps.
 - Keep status current: a PR that changes project status also updates this file's Status line and Next Immediate Action, and any other status doc it makes stale, in the same PR. Evidence before claims.
 
 ## Circle Back
