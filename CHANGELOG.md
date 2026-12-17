@@ -10,7 +10,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Added
 
-- Semgrep Community Edition CI scan (`.github/workflows/semgrep.yml`): public rulesets `p/default` and `p/github-actions`, no `SEMGREP_APP_TOKEN`. Pull requests baseline against the Actions merge-commit base so only new findings fail; pushes to `main`/`master` and the daily schedule scan the full tree.
+- Semgrep Community Edition CI scan (`.github/workflows/semgrep.yml`): public rulesets `p/default` and `p/github-actions`, no `SEMGREP_APP_TOKEN`. Runs on every pull request (including Dependabot), push to `main`/`master`, and daily. Pull requests baseline against the Actions merge-commit base so only new findings fail; pushes and schedule scan the full tree.
 - Live-demo verification skill at [`.cursor/skills/verify-live-demo/SKILL.md`](.cursor/skills/verify-live-demo/SKILL.md). It posts the fixture run, polls Tempo, and checks the five-span tree and a used link.
 - `pnpm live` (`5bf08e3`): one loopback page, port `8790` or the next free loopback port. A prompt opens a chief-of-staff span, passes a W3C `traceparent` to the worker, and streams the span tree. `fixture` replays `grok-1.0.106` and does not call a model. `grok` runs the CLI and receives its logs on `127.0.0.1`. Finished spans go to mode `0600` `spans.jsonl` and, when `TRACEFLEET_OTLP_ENDPOINT` is a loopback URL, are posted there. Closed spans older than 8 hours leave memory and stay readable from `GET /runs/<id>/spans`. A chat-span degradation finding writes a mode `0600` incident file that only this process can download.
 - Grok external OTEL logs become one replay tree (`01c1e24`). The CLI export is logs and metrics and has no span parentage. Documented `grok_code` events are attached to the chief-of-staff trace. A log span id is copied only when its trace id is empty or equal to that trace, so a different log trace id does not start a second tree. `live-demo.mjs` receives the logs on an ephemeral `127.0.0.1` port and posts the finished spans to `http://127.0.0.1:4319/v1/traces`.
@@ -28,6 +28,8 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Changed
 
+- `pnpm-workspace.yaml` sets `blockExoticSubdeps: true`, `minimumReleaseAge: 10080`, and `trustPolicy: no-downgrade` so the Semgrep pnpm rulesets pass on a full tree scan.
+- `adapters/backlog-sync` builds the tags JSON array without mutating `IFS` globally.
 - `@sentry/node` from 11.23.0 to 11.25.0; refresh NOTICE lockfile inventory.
 - `actions/dependency-review-action` from 4.9.0 to 5.0.1 (pinned SHA).
 - `pnpm/action-setup` in Test CI from 4.2.0 to 6.1.1 (pinned SHA).

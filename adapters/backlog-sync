@@ -1,9 +1,6 @@
 #!/bin/sh
 set -eu
 
-TODOS_FILE="${NOODLE_TODOS_FILE:-todos.md}"
-[ -f "$TODOS_FILE" ] || exit 0
-
 json_escape() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
@@ -11,6 +8,33 @@ json_escape() {
 trim() {
   printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
+
+print_tags_json() {
+  tags=$1
+  printf '['
+  if [ -n "$tags" ]; then
+    first=1
+    rest="$tags,"
+    while [ -n "$rest" ]; do
+      tag="${rest%%,*}"
+      rest="${rest#*,}"
+      [ -n "$tag" ] || continue
+      if [ "$first" -eq 0 ]; then printf ','; fi
+      first=0
+      printf '"%s"' "$(json_escape "$tag")"
+    done
+  fi
+  printf ']'
+}
+
+if [ "${1:-}" = '--format-tags' ]; then
+  print_tags_json "${2:-}"
+  printf '\n'
+  exit 0
+fi
+
+TODOS_FILE="${NOODLE_TODOS_FILE:-todos.md}"
+[ -f "$TODOS_FILE" ] || exit 0
 
 section=""
 while IFS= read -r line || [ -n "$line" ]; do
@@ -44,20 +68,8 @@ while IFS= read -r line || [ -n "$line" ]; do
       printf ',"section":"%s"' "$(json_escape "$section")"
     fi
 
-    printf ',"tags":['
-    if [ -n "$tags" ]; then
-      first=1
-      OLDIFS=$IFS
-      IFS=,
-      for tag in $tags; do
-        [ -n "$tag" ] || continue
-        if [ $first -eq 0 ]; then printf ','; fi
-        first=0
-        printf '"%s"' "$(json_escape "$tag")"
-      done
-      IFS=$OLDIFS
-    fi
-    printf ']'
+    printf ',"tags":'
+    print_tags_json "$tags"
 
     if [ -n "$estimate" ]; then
       printf ',"estimate":"%s"' "$(json_escape "$estimate")"

@@ -75,5 +75,30 @@ else
   fail_step literal-neighbors
 fi
 
-rm -f "$f"
+tags_of() {
+  NOODLE_TODOS_FILE="$1" "$SYNC" | grep "\"id\":\"$2\"," | sed -n 's/.*"tags":\(\[[^]]*\]\).*/\1/p'
+}
+
+tf=$(mktemp)
+cat > "$tf" <<'EOF'
+# Todos
+
+<!-- next-id: 4 -->
+
+## Inbox
+1. [ ] plain item
+2. [ ] one tag #alpha
+3. [ ] several #alpha #beta #gamma
+EOF
+
+if [ "$(tags_of "$tf" 1)" = "[]" ]; then pass tags-none; else fail_step tags-none; fi
+if [ "$(tags_of "$tf" 2)" = '["alpha"]' ]; then pass tags-one; else fail_step tags-one; fi
+if [ "$(tags_of "$tf" 3)" = '["alpha","beta","gamma"]' ]; then pass tags-several; else fail_step tags-several; fi
+if [ "$("$SYNC" --format-tags 'alpha,,beta,')" = '["alpha","beta"]' ]; then
+  pass tags-empty-entries
+else
+  fail_step tags-empty-entries
+fi
+
+rm -f "$f" "$tf"
 exit "$fail"
