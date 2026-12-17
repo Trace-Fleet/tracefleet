@@ -22,6 +22,23 @@ Use `docs:` or `chore:` for documentation and tooling that do not change runtime
 
 This repository does not add SPDX headers.
 
+## CI checks
+
+Pull requests against `main` run these GitHub Actions workflows:
+
+| Workflow | What it checks |
+| --- | --- |
+| [`.github/workflows/test.yml`](.github/workflows/test.yml) | `@tracefleet/otel-spine` tests plus a few repository Node checks (not the full root `pnpm test`) |
+| [`.github/workflows/comments.yml`](.github/workflows/comments.yml) | No workaround-style comments |
+| [`.github/workflows/shellcheck.yml`](.github/workflows/shellcheck.yml) | Shell scripts |
+| [`.github/workflows/regression-test.yml`](.github/workflows/regression-test.yml) | `fix:` commits include a regression test (or `no-regression-test`) |
+| [`.github/workflows/dependency-review.yml`](.github/workflows/dependency-review.yml) | Dependency review on the PR diff |
+| [`.github/workflows/codeql.yml`](.github/workflows/codeql.yml) | CodeQL (also on push to `main` and weekly) |
+| [`.github/workflows/semgrep.yml`](.github/workflows/semgrep.yml) | Semgrep (also daily and on push when that workflow file changes) |
+| [`.github/workflows/workflow-lint.yml`](.github/workflows/workflow-lint.yml) | actionlint and zizmor on `.github/**` changes (also weekly) |
+
+`workflow-lint` pins third-party actions to full commit SHAs, runs zizmor offline, uploads SARIF to code scanning, then re-runs zizmor in plain mode so the job fails on findings. Run the same gate locally when you edit workflows: `actionlint` and `zizmor --offline .github`.
+
 ## Merge gate
 
 Checks being green is not enough. Immediately before marking a pull request ready or merging it, on that exact head:
