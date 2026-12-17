@@ -28,6 +28,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Changed
 
+- `adapters/backlog-sync` builds the tags JSON array without mutating `IFS` globally.
 - `@sentry/node` from 11.23.0 to 11.25.0; refresh NOTICE lockfile inventory.
 - `actions/dependency-review-action` from 4.9.0 to 5.0.1 (pinned SHA).
 - `pnpm/action-setup` in Test CI from 4.2.0 to 6.1.1 (pinned SHA).
