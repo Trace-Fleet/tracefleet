@@ -28,6 +28,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Changed
 
+- `actions/dependency-review-action` from 4.9.0 to 5.0.1 (pinned SHA).
 - `pnpm/action-setup` in Test CI from 4.2.0 to 6.1.1 (pinned SHA).
 - `actions/checkout` across workflows from 6.1.0 to 7.0.1 (pinned SHA).
 - `actions/setup-node` in Test CI from 6.5.0 to 7.2.0 (pinned SHA).
