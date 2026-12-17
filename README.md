@@ -42,7 +42,7 @@ pnpm smoke
 
 `pnpm smoke` runs `@tracefleet/telemetry` and prints JSON. With no `SENTRY_DSN`, `sentry.enabled` is `false`. See [Sentry](#sentry).
 
-GitHub Actions workflows under [`.github/workflows/`](.github/workflows/) cover otel-spine tests, ShellCheck, regression-test labeling, dependency review, CodeQL, Semgrep Community Edition, and workflow lint (actionlint + zizmor). CodeQL keeps every `github/codeql-action/*` step on one SHA; Dependabot groups those updates together. The Test workflow is not the full root `pnpm test`. The full list is in [CONTRIBUTING.md](CONTRIBUTING.md#ci-checks).
+GitHub Actions workflows under [`.github/workflows/`](.github/workflows/) cover otel-spine tests, ShellCheck, regression-test labeling, dependency review, CodeQL, Semgrep Community Edition (every PR including Dependabot, plus push/schedule full scans), and workflow lint (actionlint + zizmor). CodeQL keeps every `github/codeql-action/*` step on one SHA; Dependabot groups those updates together. The Test workflow is not the full root `pnpm test`. The full list is in [CONTRIBUTING.md](CONTRIBUTING.md#ci-checks).
 
 ## 90-second demo
 
