@@ -9,6 +9,7 @@ import { configuredOtlpEndpoint, createExporter } from "./export.js";
 import { publicAttributes } from "./identity.js";
 import { applyProvenance } from "./provenance.js";
 import { createIds, formatChain, formatTree, openSpan } from "./spans.js";
+import { chooseDelegation, preferredSpanAttributes, readPreferredProvider } from "./preferred-provider.js";
 import { applyWorktreeStamp, readWorktree } from "./stamp.js";
 import { delegatorFromTracestate, parentFromEnv, spanStartFromTracestate, traceEnv } from "./traceparent.js";
 
@@ -90,16 +91,25 @@ export function replayRecords(records, {
   eventTarget,
   originUnixNano = null,
   cwd = process.cwd(),
+  env = process.env,
+  now = Date.now(),
+  provider = null,
 } = {}) {
   const source = Array.isArray(records) ? records : [];
   const origin = originUnixNano ?? (BigInt(Date.now()) * 1000000n).toString();
   const list = rebaseRecordTimes(source, origin);
   const sessionId = sessionIdOf(list);
+  const preference = readPreferredProvider(env, { now });
+  const chosen = chooseDelegation({ explicit: provider, preference, fallback: "xai" });
   const root = openSpan({
     kind: "agent",
     spec: { agentName: "chief-of-staff" },
     ids,
-    attributes: { "tracefleet.delegated_to": "worker" },
+    attributes: {
+      "tracefleet.delegated_to": "worker",
+      "tracefleet.provider": chosen.provider,
+      ...preferredSpanAttributes(preference),
+    },
   });
   const delegation = openSpan({
     parent: root,
@@ -112,8 +122,8 @@ export function replayRecords(records, {
     },
     traceState: "tracefleet=delegator:chief-of-staff",
   });
-  const env = traceEnv(delegation, {});
-  const worker = runWorker(list, { ids, parentEnv: env, eventTarget });
+  const parentEnv = traceEnv(delegation, {});
+  const worker = runWorker(list, { ids, parentEnv, eventTarget });
   root.startTimeUnixNano = worker.agent.startTimeUnixNano;
   root.endTimeUnixNano = worker.agent.endTimeUnixNano;
   delegation.startTimeUnixNano = worker.agent.startTimeUnixNano;
@@ -126,7 +136,7 @@ export function replayRecords(records, {
   if (exporter) {
     for (const span of spans) exporter.exportSpan(span);
   }
-  return { spans, root, delegation, worker, env };
+  return { spans, root, delegation, worker, env: parentEnv, provider: chosen.provider };
 }
 
 export function freshJsonlPath() {

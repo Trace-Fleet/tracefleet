@@ -8,8 +8,11 @@ import {
   applyProvenance,
   createExporter,
   decodeExportLogs,
+  chooseDelegation,
   openSpan,
+  preferredSpanAttributes,
   publicAttributes,
+  readPreferredProvider,
   runWorker,
   traceEnv,
 } from "../src/index.js";
@@ -66,11 +69,17 @@ export async function runLiveDemo(dir = defaultRunDir(), env = process.env) {
     const logPort = address.port;
     console.log(`receiver listening 127.0.0.1:${logPort}`);
     const t0 = Date.now();
+    const preference = readPreferredProvider(env);
+    const chosen = chooseDelegation({ explicit: null, preference, fallback: "xai" });
     const root = openSpan({
       kind: "agent",
       spec: { agentName: "chief-of-staff" },
       ids,
-      attributes: { "tracefleet.delegated_to": "worker" },
+      attributes: {
+        "tracefleet.delegated_to": "worker",
+        "tracefleet.provider": chosen.provider,
+        ...preferredSpanAttributes(preference),
+      },
     });
     const delegation = openSpan({
       parent: root,
