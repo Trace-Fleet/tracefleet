@@ -49,6 +49,8 @@ jobs:
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -eu
+          # Checkout sets safe.directory under a temporary HOME; this step needs it again.
+          git config --global --add safe.directory "${GITHUB_WORKSPACE:-$(pwd)}"
           if [ "${EVENT_NAME}" = "pull_request" ]; then
             if git rev-parse --verify -q HEAD^2 >/dev/null; then
               BASELINE=$(git merge-base HEAD HEAD^1)
