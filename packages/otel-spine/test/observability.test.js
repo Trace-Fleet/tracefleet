@@ -476,7 +476,7 @@ test("up refuses to start when grafana is missing", () => {
   const result = spawnSync(script, ["up"], {
     encoding: "utf8",
     env: {
-      PATH: root,
+      PATH: `${root}:/usr/bin:/bin`,
       HOME: root,
       TRACEFLEET_STATE_DIR: join(root, "state"),
       GRAFANA_HOMEPATH: root,
