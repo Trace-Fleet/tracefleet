@@ -28,12 +28,14 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Changed
 
+- Dependabot groups `github/codeql-action/*` updates so init, analyze, and related steps bump together.
 - Default replay fixture is the scrubbed grok 1.0.106 capture (`f5c6f2a85b5a`) from il00k on 2026-12-10. `grok-1.0.100` is removed. That capture has empty trace and span ids, ignores an inbound TRACEPARENT, and has no `vcs.ref.head.revision` (only `is_git_repo`), no `artifact.hash`, no memory record id (only `memory_enabled`), and no skill or file versions (only `skill_count`, `plugin_count`, `hook_count`, `mcp_server_count`). Metrics in scope `ai.xai.grok_code` (`grok_code.token.usage` by type, `cost.usage`, `turn.count`, `turn.ttft`, `turn.ttfm`, `tool.decision`, `tool.usage`, `session.count`, `startup.*`, `agent_build.*`, `spawn_actor.*`) carry `session.id`, `model`, `tool_name`, and `outcome` only, so they join only on `session.id`. Metrics replay is not built. The local CLI stream is not the Team Settings `cursor.*` export, so that export remains untested. Account email, team identifier, and user identifier are new on this stream, scrubbed from the committed fixture, and dropped before a span or resource is recorded. Replay stamps the working-repo git HEAD. Skill-file hashes, memory record ids, and the enterprise export still need another source.
 - The noodle unit on `main` does not open a browser when it starts.
 - Local Tempo OTLP HTTP listens on `127.0.0.1:4319`. `load-spans` posts there by default.
 
 ### Fixed
 
+- CodeQL workflow pins `github/codeql-action/init` and `analyze` to the same v4.39.7 commit SHA so Analyze no longer fails when only one sub-action is bumped.
 - `packages/otel-spine/demo/live-demo.mjs` binds an ephemeral loopback port for the one-shot grok log receiver.
 - Grafana's Tempo datasource is installed as catalog plugin 13.5.1 before Grafana starts. The replay dashboard queries by trace id over the last 6 hours, and fixture spans are shifted onto the run clock.
 - `xdg-open` keeps the opened tab, its fragment, and one lock (`79bbd3f`).
