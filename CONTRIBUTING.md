@@ -37,6 +37,8 @@ Pull requests against `main` run these GitHub Actions workflows:
 | [`.github/workflows/semgrep.yml`](.github/workflows/semgrep.yml) | Semgrep (also daily and on push when that workflow file changes) |
 | [`.github/workflows/workflow-lint.yml`](.github/workflows/workflow-lint.yml) | actionlint and zizmor on `.github/**` changes (also weekly) |
 
+Every `github/codeql-action/*` step in a workflow must use the same full commit SHA. A mixed init/analyze pin fails Analyze with a version mismatch. Dependabot groups those updates under `codeql-action` in [`.github/dependabot.yml`](.github/dependabot.yml) so they arrive in one PR.
+
 `workflow-lint` pins third-party actions to full commit SHAs, runs zizmor offline, uploads SARIF to code scanning, then re-runs zizmor in plain mode so the job fails on findings. Run the same gate locally when you edit workflows: `actionlint` and `zizmor --offline .github`.
 
 ## Merge gate
