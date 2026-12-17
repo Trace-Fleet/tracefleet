@@ -5,6 +5,7 @@
 - [[codebase/live-demo]]
 - [[codebase/local-grafana-replay]]
 - [[codebase/noodle-stop]]
+- [[codebase/preferred-provider]]
 
 ## Principles
 - [[principles]]

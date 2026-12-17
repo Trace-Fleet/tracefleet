@@ -17,7 +17,7 @@ import {
 import { configuredOtlpEndpoint, createExporter, latestSpanRows, serializeSpan } from "../src/export.js";
 import { publicAttributes } from "../src/identity.js";
 import { chooseResident, liveLimits, pageSpans, spanIsOpen } from "../src/live-bounds.js";
-import { applyProvenance, considerTime, createGrokSession, openSpan, openWorkerSpan, traceEnv } from "../src/index.js";
+import { applyProvenance, considerTime, createGrokSession, openSpan, openWorkerSpan, preferredSpanAttributes, selectLiveDelegation, traceEnv } from "../src/index.js";
 import { applyWorktreeStamp, readWorktree, withWorktreeResource } from "../src/stamp.js";
 import { enclose } from "../src/spans.js";
 import { assertLoopback, assertOutsideRepo, tracefleetStateDir } from "./paths.mjs";
@@ -76,9 +76,9 @@ function grokOnPath(env) {
   return false;
 }
 
-function resolveBackend(requested, env) {
+function explicitBackend(requested, env) {
   const choice = requested == null || requested === "" ? env.TRACEFLEET_LIVE_BACKEND : requested;
-  if (choice == null || choice === "") return grokOnPath(env) ? "grok" : "fixture";
+  if (choice == null || choice === "") return null;
   if (choice === "grok" || choice === "fixture") return choice;
   throw new Error("backend must be grok or fixture");
 }
@@ -298,11 +298,19 @@ export async function startLive(options = {}) {
   const exportEndpoint = resolveEndpoint(options, env);
   if (exportEndpoint) assertLoopback(exportEndpoint);
   const stateDir = assertOutsideRepo(options.stateDir ?? tracefleetStateDir(env));
-  const backend = resolveBackend(options.backend, env);
+  const callerBackend = explicitBackend(options.backend, env);
+  const grokAvailable = grokOnPath(env);
+  const clock = typeof options.now === "function" ? options.now : () => Date.now();
+  const started = selectLiveDelegation({
+    explicitBackend: callerBackend,
+    env,
+    now: clock(),
+    grokAvailable,
+  });
+  const backend = started.backend;
   const gapMs = resolveGap(options.fixtureGapMs, env);
   const livePort = whole(options.port ?? env.TRACEFLEET_LIVE_PORT, "port", 65535) ?? DEFAULT_LIVE_PORT;
   const logRequest = whole(options.logPort ?? env.TRACEFLEET_LOG_PORT, "log port", 65535) ?? DEFAULT_LOG_PORT;
-  const grokAvailable = grokOnPath(env);
   const degrade = createDegradeWatch(degradeConfig(env));
   const scenario = degradeScenario(env.TRACEFLEET_DEGRADE);
   const windowMs = Number.isSafeInteger(options.memWindowMs) && options.memWindowMs >= 0
@@ -311,7 +319,6 @@ export async function startLive(options = {}) {
   const boundsIntervalMs = Number.isSafeInteger(options.boundsIntervalMs) && options.boundsIntervalMs > 0
     ? options.boundsIntervalMs
     : 1000;
-  const clock = typeof options.now === "function" ? options.now : () => Date.now();
   const incidents = new Map();
   const runs = [];
   const clients = new Set();
@@ -931,11 +938,16 @@ export async function startLive(options = {}) {
 
   function createRun(parsed) {
     const ids = randomIds();
+    const preference = parsed.preference;
     const root = openSpan({
       kind: "agent",
       spec: { agentName: "chief-of-staff" },
       ids,
-      attributes: { "tracefleet.delegated_to": "worker" },
+      attributes: {
+        "tracefleet.delegated_to": "worker",
+        "tracefleet.provider": parsed.provider,
+        ...preferredSpanAttributes(preference),
+      },
     });
     const delegation = openSpan({
       parent: root,
@@ -1009,12 +1021,23 @@ export async function startLive(options = {}) {
     const prompt = typeof value.prompt === "string" ? value.prompt.trim() : "";
     if (!prompt) throw httpError(400, "prompt required");
     if (prompt.length > 8000) throw httpError(400, "prompt too long");
-    let chosen = backend;
+    let runCaller = callerBackend;
     if (value.backend != null && value.backend !== "") {
       if (value.backend !== "grok" && value.backend !== "fixture") throw httpError(400, "backend must be grok or fixture");
-      chosen = value.backend;
+      runCaller = value.backend;
     }
-    return { prompt, backend: chosen };
+    const selected = selectLiveDelegation({
+      explicitBackend: runCaller,
+      env,
+      now: clock(),
+      grokAvailable,
+    });
+    return {
+      prompt,
+      backend: selected.backend,
+      preference: selected.preference,
+      provider: selected.choice.provider,
+    };
   }
 
   function sendJson(res, status, body) {

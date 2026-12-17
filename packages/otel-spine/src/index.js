@@ -15,3 +15,11 @@ export { attachGrok, createGrokSession } from "./attach.js";
 export { formatTraceparent, parentFromEnv, parseTraceparent, spawnWithTrace, traceEnv } from "./traceparent.js";
 export { configuredOtlpEndpoint, createExporter, serializeSpan } from "./export.js";
 export { formatReplay, loadFixture, openWorkerSpan, replayDemo, replayRecords, runWorker } from "./replay.js";
+export {
+  chooseDelegation,
+  liveBackendForChoice,
+  preferredProviderPath,
+  preferredSpanAttributes,
+  readPreferredProvider,
+  selectLiveDelegation,
+} from "./preferred-provider.js";
