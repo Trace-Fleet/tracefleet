@@ -27,6 +27,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Changed
 
+- `actions/dependency-review-action` from 4.9.0 to 5.0.1 (pinned SHA).
 - Dependabot groups `github/codeql-action/*` updates so init, analyze, and related steps bump together.
 - Default replay fixture is the scrubbed grok 1.0.106 capture (`f5c6f2a85b5a`) from il00k on 2026-12-10. `grok-1.0.100` is removed. That capture has empty trace and span ids, ignores an inbound TRACEPARENT, and has no `vcs.ref.head.revision` (only `is_git_repo`), no `artifact.hash`, no memory record id (only `memory_enabled`), and no skill or file versions (only `skill_count`, `plugin_count`, `hook_count`, `mcp_server_count`). Metrics in scope `ai.xai.grok_code` (`grok_code.token.usage` by type, `cost.usage`, `turn.count`, `turn.ttft`, `turn.ttfm`, `tool.decision`, `tool.usage`, `session.count`, `startup.*`, `agent_build.*`, `spawn_actor.*`) carry `session.id`, `model`, `tool_name`, and `outcome` only, so they join only on `session.id`. Metrics replay is not built. The local CLI stream is not the Team Settings `cursor.*` export, so that export remains untested. Account email, team identifier, and user identifier are new on this stream, scrubbed from the committed fixture, and dropped before a span or resource is recorded. Replay stamps the working-repo git HEAD. Skill-file hashes, memory record ids, and the enterprise export still need another source.
 - The noodle unit on `main` does not open a browser when it starts.
