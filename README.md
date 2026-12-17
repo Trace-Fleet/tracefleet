@@ -60,6 +60,8 @@ Repository copy: [docs/demos/tracefleet-demo-90s.mp4](docs/demos/tracefleet-demo
 
 [`packages/otel-spine/src/replay.js`](packages/otel-spine/src/replay.js) opens `invoke_agent chief-of-staff` and a child span `subagent worker`. It passes that child in `TRACEPARENT` (`00-<32 hex>-<16 hex>-<2 hex>`) and `TRACESTATE` (`tracefleet=delegator:chief-of-staff`), then runs the worker under that parent. The worker opens `invoke_agent worker`. Parsing lives in [`packages/otel-spine/src/traceparent.js`](packages/otel-spine/src/traceparent.js).
 
+When the chief-of-staff span is opened, replay and the live demo read the shared preferred-provider file described in [Preferred provider](#preferred-provider). An explicit caller choice wins, then a valid fresh file, then the existing default. The decision is recorded on that span.
+
 [`packages/otel-spine/src/attach.js`](packages/otel-spine/src/attach.js) sorts `grok_code.*` records by `sequence` and attaches them to the worker tree. `session_start`, `model_switched`, and `session_end` stay on the agent span. `user_prompt`, `api_request`, `turn_completed`, and `assistant_response` open or extend a `chat` span. `tool_decision` and `tool_result` open or extend an `execute_tool` span under that chat span. Token counts from `grok_code.api_request` are summed onto `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`.
 
 [`packages/otel-spine/src/identity.js`](packages/otel-spine/src/identity.js) drops identity keys before export. [`packages/otel-spine/src/export.js`](packages/otel-spine/src/export.js) writes one JSON object per line.
@@ -149,6 +151,36 @@ The page also watches chat spans for provider degradation. That watch, the Grafa
 Thresholds are `TRACEFLEET_DEGRADE_WINDOW_MS` (60000), `TRACEFLEET_DEGRADE_ERROR_BURST` (3), `TRACEFLEET_DEGRADE_TIMEOUT_MIN` (2), and `TRACEFLEET_DEGRADE_STALL_MS` (15000). `TRACEFLEET_DEGRADE` on a fixture run injects `timeout`, `error_burst`, `stall`, or `local` without calling a model.
 
 A finding records the span event `tracefleet.provider.degraded` on the chat span and the chief-of-staff span. Attributes are `tracefleet.degradation.provider`, `.kind` (`timeout`, `error_burst`, or `stall`), `.classification` (`provider` or `local`), `.count`, `.window_ms`, and `.link`. The link opens `http://127.0.0.1:3001/d/tracefleet-replay` with `var-traceId` and `from`/`to` padded by `TRACEFLEET_DEGRADE_LINK_PAD_MS` (5000) around the flagged window. That dashboard has no span-id variable, so the span ids are not in the URL. The same incident is written to `incidents/<id>.json` (mode `0600`) under the run directory in the tracefleet state dir. The page can download that file from the loopback server. The route accepts only the run id and incident id for this process. Grafana stays on `127.0.0.1`, and there is no hosted share service.
+
+## Preferred provider
+
+The health panel writes a preferred-provider file when a person confirms Switch ([Trace-Fleet/tracefleet-health#7](https://github.com/Trace-Fleet/tracefleet-health/issues/7)). Tracefleet only reads that file. It does not write, delete, or repair it. A missing or ignored file leaves a run on its existing default. Reading the file does not fail the run.
+
+Path, first match:
+
+1. `TRACEFLEET_PREFERRED_PROVIDER_FILE` when that variable is set
+2. `$XDG_STATE_HOME/tracefleet/preferred-provider.json`
+3. `~/.local/state/tracefleet/preferred-provider.json`
+
+The file is JSON with schema version 1:
+
+```json
+{"version": 1, "provider": "xai", "from": "openai", "setAt": "2026-12-17T20:10:00.000Z", "source": "health-panel", "reason": "Codex is failing; Grok is working normally."}
+```
+
+`provider` is `anthropic`, `xai`, `openai`, or `google`. `from` is the provider switched away from, or `null`. `setAt` is the ISO-8601 UTC confirmation time. `source` names who confirmed it. `reason` is short plain text.
+
+A missing file means no preference. A `setAt` older than 24 hours is stale and is ignored. Invalid JSON, a version other than 1, or an unknown provider id is ignored.
+
+Precedence:
+
+1. An explicit caller choice: replay `provider`, live `--backend`, `TRACEFLEET_LIVE_BACKEND`, or the live run `backend` field
+2. A valid fresh preferred-provider file
+3. The existing default: replay uses `xai`; live uses `grok` when that executable is on `PATH`, otherwise `fixture`
+
+Live maps a preferred `xai` to the `grok` backend when `grok` is on `PATH`. Other preferred providers map to `fixture`, because this build has no Claude, Codex, or Gemini worker. The live page Backend control is an explicit caller choice.
+
+The chief-of-staff span records `tracefleet.preferred_provider` and `tracefleet.preferred_provider.source` when the file is honored. When the file is ignored, it records `tracefleet.preferred_provider.ignored` as `missing`, `stale`, or `invalid`. `tracefleet.provider` is the provider chosen for that run.
 
 ### User services on a systemd machine
 
