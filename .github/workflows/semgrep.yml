@@ -2,7 +2,7 @@
 name: Semgrep
 
 on:
-  # Pull requests fail only on findings that are new since the base commit.
+  # Pull requests fail only on findings that are new since the merge base.
   pull_request: {}
   # Scan on-demand through GitHub Actions interface:
   workflow_dispatch: {}
@@ -41,12 +41,20 @@ jobs:
       # Community Edition scan. No SEMGREP_APP_TOKEN.
       # p/default and p/github-actions are public registry rulesets.
       # --config auto would log this repository URL with the registry.
+      # Pull request checkout is a merge commit: baseline is merge-base(HEAD, base)
+      # so findings already on the base tip used for that merge are not "new".
       - name: Semgrep Community Edition scan
         env:
-          BASELINE: ${{ github.event.pull_request.base.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -eu
-          if [ -n "${BASELINE}" ]; then
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            if git rev-parse --verify -q HEAD^2 >/dev/null; then
+              BASELINE=$(git merge-base HEAD HEAD^1)
+            else
+              BASELINE=$(git merge-base HEAD "${EVENT_BASE_SHA}")
+            fi
             semgrep scan --config p/default --config p/github-actions --metrics=off --disable-version-check --error --baseline-commit "${BASELINE}"
           else
             semgrep scan --config p/default --config p/github-actions --metrics=off --disable-version-check --error
