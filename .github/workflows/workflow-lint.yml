@@ -3,12 +3,8 @@ name: Workflow lint
 on:
   pull_request:
     branches: [main]
-    paths:
-      - ".github/**"
   push:
     branches: [main]
-    paths:
-      - ".github/**"
   schedule:
     # Weekly Monday 07:17 UTC.
     - cron: "17 7 * * 1"
@@ -41,7 +37,10 @@ jobs:
         with:
           persist-credentials: false
       # SARIF mode always exits 0 when findings exist; upload first, then gate.
+      # Dependabot push runs get a read-only token; code-scanning upload needs write.
+      # Keep the finding gate on every run, including Dependabot pushes to main.
       - name: Upload zizmor SARIF
+        if: github.event_name != 'push' || github.actor != 'dependabot[bot]'
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: "1.33.1"
