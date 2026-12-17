@@ -42,6 +42,8 @@ pnpm smoke
 
 `pnpm smoke` runs `@tracefleet/telemetry` and prints JSON. With no `SENTRY_DSN`, `sentry.enabled` is `false`. See [Sentry](#sentry).
 
+GitHub Actions workflows under [`.github/workflows/`](.github/workflows/) cover otel-spine tests, ShellCheck, regression-test labeling, dependency review, CodeQL, Semgrep, and workflow lint (actionlint + zizmor). The Test workflow is not the full root `pnpm test`. The full list is in [CONTRIBUTING.md](CONTRIBUTING.md#ci-checks).
+
 ## 90-second demo
 
 https://github.com/user-attachments/assets/05cc6208-b41b-434c-89df-9729596e3124
