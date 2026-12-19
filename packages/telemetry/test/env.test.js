@@ -72,6 +72,35 @@ test("empty unquoted values with trailing spaces or tabs stay empty and do not s
   });
 });
 
+for (const quote of ['"', "'", "`"]) {
+  test(`an unclosed ${quote} quote does not hide later empty values`, () => {
+    const env = {};
+    const contents = `BROKEN=${quote}unclosed\nSENTRY_DSN=   \nSENTRY_ENVIRONMENT=development\n`;
+    loadEnvFile(writeFixture(`unclosed-${quote.charCodeAt(0)}.env`, contents), env);
+    assert.deepEqual(env, {
+      BROKEN: `${quote}unclosed`,
+      SENTRY_DSN: "",
+      SENTRY_ENVIRONMENT: "development",
+    });
+  });
+}
+
+const QUOTE_EDGES = [
+  ["a backslash does not escape the closing quote", 'A="val\\"\nB=   \nC=after\n', { A: "val\\", B: "", C: "after" }],
+  ["a different quote kind inside a multiline value", "A=`it's \"x\nKEY=   \nend`\nB=   \nC=after\n", { A: "it's \"x\nKEY=   \nend", B: "", C: "after" }],
+  ["a quote inside a comment line", '# A="x\nB=   \nC=after\n', { B: "", C: "after" }],
+  ["a quote after an inline comment", 'A=val # "x\nB=   \nC=after\n', { A: "val", B: "", C: "after" }],
+  ["a quote in the middle of an unquoted value", 'A=ab"c\nB=   \nC=after\n', { A: 'ab"c', B: "", C: "after" }],
+];
+
+for (const [name, contents, expected] of QUOTE_EDGES) {
+  test(`${name} matches parseEnv and keeps later empty values empty`, () => {
+    const env = {};
+    loadEnvFile(writeFixture(`edge-${QUOTE_EDGES.findIndex(([n]) => n === name)}.env`, contents), env);
+    assert.deepEqual(env, expected);
+  });
+}
+
 for (const quote of ['"', "'"]) {
   test(`a ${quote}-quoted multiline value keeps a KEY= line with trailing spaces verbatim`, () => {
     const env = {};
