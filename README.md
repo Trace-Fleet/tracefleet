@@ -231,7 +231,7 @@ Uninstall leaves files under `${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet`.
 
 ## Sentry
 
-`@tracefleet/telemetry` calls `Sentry.init` when `SENTRY_DSN` is set. Copy [`.env.example`](.env.example) to `.env` and set the DSN. `pnpm smoke` reads the repo-root `.env`. A variable already set in the shell wins over the same name in `.env`. `.env` is gitignored. With no DSN, Sentry stays disabled.
+`@tracefleet/telemetry` calls `Sentry.init` when `SENTRY_DSN` is set. Copy [`.env.example`](.env.example) to `.env` and set the DSN. `pnpm smoke` reads the repo-root `.env`. A variable already set in the shell wins over the same name in `.env`, including an empty one. `mise.toml` does not load `.env`, so `mise exec` keeps that order. `.env` is gitignored. With no DSN, Sentry stays disabled.
 
 ## Repository layout
 
