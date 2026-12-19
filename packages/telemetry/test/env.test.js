@@ -71,3 +71,16 @@ test("empty unquoted values with trailing spaces or tabs stay empty and do not s
     AFTER_TAB: "ok",
   });
 });
+
+for (const quote of ['"', "'"]) {
+  test(`a ${quote}-quoted multiline value keeps a KEY= line with trailing spaces verbatim`, () => {
+    const env = {};
+    const contents = `MULTI=${quote}line1\nKEY=   \nline3${quote}\nSENTRY_DSN=   \nAFTER=ok\n`;
+    loadEnvFile(writeFixture(`multiline-${quote === '"' ? "double" : "single"}.env`, contents), env);
+    assert.deepEqual(env, {
+      MULTI: "line1\nKEY=   \nline3",
+      SENTRY_DSN: "",
+      AFTER: "ok",
+    });
+  });
+}
