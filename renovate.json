@@ -5,6 +5,7 @@
     "enabled": true
   },
   "minimumReleaseAge": "5 days",
+  "minimumReleaseAgePackageManagerSync": true,
   "internalChecksFilter": "strict",
   "schedule": ["before 6am on monday"],
   "semanticCommits": "enabled",

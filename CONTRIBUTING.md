@@ -47,7 +47,7 @@ Version updates come from [Mend Renovate](https://docs.renovatebot.com/), config
 
 - Cooldown: Renovate does not propose a release until it is 5 days old (`minimumReleaseAge`). If the newest release is younger than that, Renovate proposes the newest older release instead, when it is newer than the current version.
 - Schedule: updates are proposed before 6am UTC on Mondays.
-- pnpm limit: [`pnpm-workspace.yaml`](pnpm-workspace.yaml) sets `minimumReleaseAge: 10080` (7 days), and Semgrep requires that floor. pnpm refuses to lock a release younger than 7 days. An npm update that is 5 to 7 days old fails its lockfile update until it reaches 7 days.
+- pnpm sync: [`pnpm-workspace.yaml`](pnpm-workspace.yaml) sets `minimumReleaseAge: 10080` (7 days), and Semgrep requires that floor. `renovate.json` sets `minimumReleaseAgePackageManagerSync: true`, so npm updates wait 7 days to match pnpm while GitHub Actions and mise stay at 5 days.
 - Groups: npm non-major updates (minor, patch, pin, digest) share one PR. `github:poteto/noodle` non-major updates in [`mise.toml`](mise.toml) get their own group. GitHub Actions non-major updates share one PR. The `node` and `pnpm` pins share one `node and pnpm toolchain` PR for all update types, so `mise.toml`, `package.json` `packageManager` and `engines`, and the Test workflow `node-version` move together. Every `github/codeql-action/*` step is in the `codeql-action` group for all update types, so init, analyze, and upload-sarif move together.
 - Majors: major updates are kept out of those group PRs. Each normally gets its own PR, except where `config:recommended` groups a known monorepo, such as the Sentry packages.
 - Labels: Renovate PRs get the `dependencies` label. GitHub Actions PRs also get `github_actions`.
