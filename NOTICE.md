@@ -200,10 +200,6 @@ Optional platform packages of `oxc-parser`, each MIT on the registry: `@oxc-pars
 
 `pnpm@12.26.0` is MIT. Each `@pnpm/exe.<platform>@12.26.0` package in the lockfile is MIT (16 platform builds). They are `packageManagerDependencies`, not application dependencies.
 
-## To confirm
-
-- `todos.md` still has an open item that names a `Trace-Fleet/agent-otel-kit` integration. That repository was not visible to the GitHub API used for this note (`scm_repo_not_accessible`). No such code is in this tree. `todos.md` was not edited.
-
 ## SPDX
 
 Source files do not carry SPDX headers. The comment check allows a license line in the first 20 lines. Adding headers across the tree is not part of this change.
