@@ -50,3 +50,24 @@ test("the default path is the .env beside the repository's pnpm-workspace.yaml",
   assert.equal(REPO_ENV_PATH.endsWith("/.env"), true);
   assert.equal(existsSync(join(dirname(REPO_ENV_PATH), "pnpm-workspace.yaml")), true);
 });
+
+test("a leading UTF-8 BOM is stripped before parsing", () => {
+  const env = {};
+  loadEnvFile(writeFixture("bom.env", `\uFEFF${FIXTURE}`), env);
+  assert.deepEqual(env, {
+    SENTRY_DSN: "fixture-dsn",
+    SENTRY_ENVIRONMENT: "staging",
+  });
+});
+
+test("empty unquoted values with trailing spaces or tabs stay empty and do not swallow the next line", () => {
+  const env = {};
+  const contents = "SENTRY_DSN=   \nSENTRY_ENVIRONMENT=development\nEMPTY_TAB=\t\t\nAFTER_TAB=ok\n";
+  loadEnvFile(writeFixture("trailing-ws.env", contents), env);
+  assert.deepEqual(env, {
+    SENTRY_DSN: "",
+    SENTRY_ENVIRONMENT: "development",
+    EMPTY_TAB: "",
+    AFTER_TAB: "ok",
+  });
+});
