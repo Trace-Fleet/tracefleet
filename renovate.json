@@ -47,9 +47,10 @@
       "groupName": "codeql-action"
     },
     {
-      "description": "Move the node and pnpm pins in mise.toml, package.json packageManager, and the Test workflow together, all update types. Must come after the manager groups so its groupName wins.",
+      "description": "Move the node and pnpm pins in mise.toml, package.json packageManager, and the Test workflow together, all update types. Must come after the manager groups so its groupName wins. 7 days matches the pnpm-synced npm members so the group does not open without them.",
       "matchManagers": ["mise", "npm", "github-actions"],
       "matchDepNames": ["node", "pnpm"],
+      "minimumReleaseAge": "7 days",
       "groupName": "node and pnpm toolchain"
     }
   ]
