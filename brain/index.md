@@ -1,6 +1,7 @@
 # Brain
 
 ## Codebase
+- [[codebase/dependency-updates]]
 - [[codebase/grok-native-otel]]
 - [[codebase/live-demo]]
 - [[codebase/local-grafana-replay]]
