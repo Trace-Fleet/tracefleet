@@ -1,0 +1,49 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "minimumReleaseAge": "5 days",
+  "internalChecksFilter": "strict",
+  "schedule": ["before 6am on monday"],
+  "semanticCommits": "enabled",
+  "automerge": false,
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "Use chore(deps) for every update. config:recommended makes runtime dependencies fix(deps), which would trip the regression-test check on Renovate PRs that have no test diff.",
+      "matchPackageNames": ["*"],
+      "semanticCommitType": "chore"
+    },
+    {
+      "description": "Label GitHub Actions updates like the old Dependabot github_actions label",
+      "matchManagers": ["github-actions"],
+      "addLabels": ["github_actions"]
+    },
+    {
+      "description": "One PR for npm and pnpm non-major updates",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "npm non-major dependencies"
+    },
+    {
+      "description": "One PR for mise tool non-major updates (node, pnpm, noodle)",
+      "matchManagers": ["mise"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "mise tools non-major"
+    },
+    {
+      "description": "One PR for GitHub Actions non-major updates",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "groupName": "GitHub Actions non-major"
+    },
+    {
+      "description": "Keep every github/codeql-action/* step on one version, all update types. Must come after the GitHub Actions group so its groupName wins.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["github/codeql-action"],
+      "groupName": "codeql-action"
+    }
+  ]
+}
