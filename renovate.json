@@ -14,6 +14,7 @@
     {
       "description": "Use chore(deps) for every update. config:recommended makes runtime dependencies fix(deps), which would trip the regression-test check on Renovate PRs that have no test diff.",
       "matchPackageNames": ["*"],
+      "minimumReleaseAge": "5 days",
       "semanticCommitType": "chore"
     },
     {
@@ -43,6 +44,7 @@
       "description": "Keep every github/codeql-action/* step on one version, all update types. Must come after the GitHub Actions group so its groupName wins.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["github/codeql-action"],
+      "minimumReleaseAge": "5 days",
       "groupName": "codeql-action"
     }
   ]
