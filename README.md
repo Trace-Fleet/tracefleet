@@ -40,7 +40,7 @@ pnpm smoke
 
 `pnpm test` runs the `test` script in [`package.json`](package.json): each workspace package's tests, then the repository checks named in that script.
 
-`pnpm smoke` runs `@tracefleet/telemetry` and prints JSON. With no `SENTRY_DSN`, `sentry.enabled` is `false`. See [Sentry](#sentry).
+`pnpm smoke` runs `@tracefleet/telemetry` and prints JSON. It loads the repo-root `.env` when present. With no `SENTRY_DSN`, `sentry.enabled` is `false`. See [Sentry](#sentry).
 
 GitHub Actions workflows under [`.github/workflows/`](.github/workflows/) cover otel-spine tests, ShellCheck, regression-test labeling, dependency review, CodeQL, Semgrep Community Edition (every PR including Dependabot, plus push/schedule full scans), and workflow lint (actionlint + zizmor). CodeQL keeps every `github/codeql-action/*` step on one SHA; Dependabot groups those updates together. The Test workflow is not the full root `pnpm test`. The full list is in [CONTRIBUTING.md](CONTRIBUTING.md#ci-checks).
 
@@ -231,7 +231,7 @@ Uninstall leaves files under `${XDG_STATE_HOME:-$HOME/.local/state}/tracefleet`.
 
 ## Sentry
 
-`@tracefleet/telemetry` calls `Sentry.init` when `SENTRY_DSN` is set. Copy [`.env.example`](.env.example) to `.env` and set the DSN. `.env` is gitignored. With no DSN, Sentry stays disabled.
+`@tracefleet/telemetry` calls `Sentry.init` when `SENTRY_DSN` is set. Copy [`.env.example`](.env.example) to `.env` and set the DSN. `pnpm smoke` reads the repo-root `.env`. A variable already set in the shell wins over the same name in `.env`, including an empty one. `mise.toml` does not load `.env`, so `mise exec` keeps that order. `.env` is gitignored. With no DSN, Sentry stays disabled.
 
 ## Repository layout
 
