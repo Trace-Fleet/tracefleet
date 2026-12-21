@@ -27,7 +27,7 @@ export function assertLoopback(endpoint, scheme = "http") {
   try {
     url = new URL(endpoint);
   } catch {
-    throw new Error(`bad endpoint: ${endpoint}`);
+    throw new Error("bad endpoint: not a valid URL");
   }
   if (url.username || url.password) throw new Error("endpoint must not contain credentials");
   if (url.protocol !== `${scheme}:` && url.protocol !== `${scheme}s:`) {

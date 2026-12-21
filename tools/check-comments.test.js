@@ -134,7 +134,9 @@ test("a nosemgrep directive needs one rule id and a reason", () => {
   assert.equal(statusOf("nosem"), 1);
   assert.equal(statusOf("nosemgrep: agentguard.js-ssrf-fetch"), 1);
   assert.equal(statusOf("nosemgrep: rule.one, rule.two -- reason"), 1);
+  assert.equal(statusOf("nosemgrep: rule.one -- reason", "//", "\r"), 0);
   assert.equal(statusOf("nosemgrep: rule.one -- reason", "/*", " */"), 0);
+  assert.equal(statusOf("nosemgrep: rule.one -- reason\r\nmore", "/*", " */"), 1);
   assert.equal(statusOf("nosemgrep: rule.one -- reason\nmore", "/*", " */"), 1);
   assert.equal(statusOf("nosemgrep: rule.one -- reason\n", "/*", " */"), 1);
 });
