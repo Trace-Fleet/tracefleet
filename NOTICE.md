@@ -165,7 +165,7 @@ Licenses are the `license` field on each package's npm registry page for the ver
 | --- | --- | --- | --- |
 | `@sentry/node` | `^11.25.0` (`packages/telemetry/package.json`) | 11.25.0 | MIT |
 
-`packages/otel-spine/package.json`, `apps/alias-sync/package.json`, and the root `package.json` have no `dependencies`. Root `packageManager` is `pnpm@12.26.0`.
+`packages/otel-spine/package.json`, `apps/alias-sync/package.json`, and the root `package.json` have no `dependencies`. Root `packageManager` is `pnpm@12.29.0`.
 
 The published `@sentry/node@11.25.0` LICENSE is MIT, `Copyright (c) 2023 Functional Software, Inc. dba Sentry`, and its third-party paragraph says the `sentry` CLI dependency is FSL-1.1-Apache-2.0. That CLI is the lockfile package `sentry@0.50.0` below. <https://cdn.jsdelivr.net/npm/@sentry/node@11.25.0/LICENSE>
 
@@ -198,7 +198,7 @@ Optional platform packages of `oxc-parser`, each MIT on the registry: `@oxc-pars
 
 ### Package manager in the lockfile
 
-`pnpm@12.26.0` is MIT. Each `@pnpm/exe.<platform>@12.26.0` package in the lockfile is MIT (16 platform builds). They are `packageManagerDependencies`, not application dependencies.
+`pnpm@12.29.0` is MIT. Each `@pnpm/exe.<platform>@12.29.0` package in the lockfile is MIT (16 platform builds). They are `packageManagerDependencies`, not application dependencies.
 
 ## SPDX
 

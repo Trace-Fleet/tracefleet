@@ -12,7 +12,7 @@ pnpm smoke
 pnpm replay
 ```
 
-`mise.toml` pins Node 26.14.0 and pnpm 12.26.0. `package.json` requires Node `>=26.14.0`. Copy `.env.example` to `.env` only on your machine. `pnpm smoke` reads it, and a variable already set in the shell wins. mise does not load `.env`. `.env` is gitignored. With no `SENTRY_DSN`, Sentry stays disabled.
+`mise.toml` pins Node 26.15.0 and pnpm 12.29.0. `package.json` requires Node `>=26.15.0`. Copy `.env.example` to `.env` only on your machine. `pnpm smoke` reads it, and a variable already set in the shell wins. mise does not load `.env`. `.env` is gitignored. With no `SENTRY_DSN`, Sentry stays disabled.
 
 ## Pull requests
 
