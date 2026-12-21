@@ -171,3 +171,6 @@ ops/observability/**/plugins/
 
 # Noodle runtime state
 .noodle/
+
+# Claude Code personal settings
+.claude/settings.local.json
