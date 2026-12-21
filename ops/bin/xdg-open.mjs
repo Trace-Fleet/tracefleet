@@ -13,6 +13,7 @@ import { accessSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertLoopback, fetchLoopback } from "../../packages/otel-spine/demo/paths.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -30,9 +31,10 @@ function sleep(ms) {
 }
 
 function endpoint() {
-  if (process.env.TRACEFLEET_CDP_URL) return process.env.TRACEFLEET_CDP_URL.replace(/\/$/, "");
-  const port = process.env.TRACEFLEET_CDP_PORT || "9322";
-  return `http://127.0.0.1:${port}`;
+  const base = process.env.TRACEFLEET_CDP_URL
+    || `http://127.0.0.1:${process.env.TRACEFLEET_CDP_PORT || "9322"}`;
+  assertLoopback(base);
+  return base.replace(/\/$/, "");
 }
 
 function originOf(input) {
@@ -179,7 +181,7 @@ function withLock(fn) {
 
 async function isUp(base) {
   try {
-    const response = await fetch(`${base}/json/version`, { signal: AbortSignal.timeout(500) });
+    const response = await fetchLoopback(`${base}/json/version`, { signal: AbortSignal.timeout(500) });
     return response.ok;
   } catch {
     return false;
@@ -194,7 +196,7 @@ async function readJson(response, label) {
 }
 
 async function listPages(base) {
-  const list = await readJson(await fetch(`${base}/json/list`), "/json/list");
+  const list = await readJson(await fetchLoopback(`${base}/json/list`), "/json/list");
   return (Array.isArray(list) ? list : []).filter((page) => page.type === "page");
 }
 
@@ -206,7 +208,7 @@ function messageText(data) {
 
 function cdpCall(wsUrl, method, params, tolerateClose) {
   return new Promise((resolvePromise, reject) => {
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(assertLoopback(wsUrl, "ws"));
     let done = false;
     const timer = setTimeout(() => {
       if (done) return;
@@ -294,7 +296,7 @@ function isStartupUrl(value) {
 }
 
 async function closePage(base, page) {
-  const response = await fetch(`${base}/json/close/${encodeURIComponent(page.id)}`);
+  const response = await fetchLoopback(`${base}/json/close/${encodeURIComponent(page.id)}`);
   if (!response.ok) throw new Error(`xdg-open: close ${page.id} failed (${response.status})`);
 }
 
@@ -328,10 +330,10 @@ async function openUrl(url) {
   if (existing) {
     if (!existing.webSocketDebuggerUrl) throw new Error("xdg-open: tab has no webSocketDebuggerUrl");
     await cdpCall(existing.webSocketDebuggerUrl, "Page.navigate", { url }, false);
-    const activated = await fetch(`${base}/json/activate/${encodeURIComponent(existing.id)}`);
+    const activated = await fetchLoopback(`${base}/json/activate/${encodeURIComponent(existing.id)}`);
     if (!activated.ok) throw new Error(`xdg-open: activate failed (${activated.status})`);
   } else {
-    const created = await fetch(newTabUrl(base, url), { method: "PUT" });
+    const created = await fetchLoopback(newTabUrl(base, url), { method: "PUT" });
     if (!created.ok) throw new Error(`xdg-open: /json/new failed (${created.status})`);
     const body = await created.json().catch(() => null);
     protectId = body && body.id;
@@ -340,7 +342,7 @@ async function openUrl(url) {
 }
 
 async function browserClose(base) {
-  const version = await readJson(await fetch(`${base}/json/version`), "/json/version");
+  const version = await readJson(await fetchLoopback(`${base}/json/version`), "/json/version");
   if (!version?.webSocketDebuggerUrl) throw new Error("xdg-open: /json/version has no webSocketDebuggerUrl");
   await cdpCall(version.webSocketDebuggerUrl, "Browser.close", {}, true);
 }

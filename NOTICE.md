@@ -108,7 +108,7 @@ Edited after the copy:
 - `brain/index.md`: edited in this repository after the copy.
 - `.claude/hooks/auto-index-brain.sh`: rewritten so the index rebuild reads the hook payload and runs when the path is under `brain/`.
 - `.claude/hooks/inject-brain.sh`: the leading comment was removed.
-- `.claude/settings.json`: `SessionStart` also matches `compact` and `clear`. `PostToolUse` matches `Write|Edit|MultiEdit` instead of `brain/`.
+- `.claude/settings.json`: moved to `.claude/hooks/settings.local.example.json`, which Claude Code does not load by default. `SessionStart` also matches `compact` and `clear`. `PostToolUse` matches `Write|Edit|MultiEdit` instead of `brain/`.
 - `CLAUDE.md`: the potetos install block was prepended. The Brain section matches the upstream file.
 
 Upstream license text, preserved for those files:

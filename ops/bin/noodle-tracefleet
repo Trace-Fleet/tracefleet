@@ -226,29 +226,32 @@ request_stop() {
   } 9>>"$runtime/control.lock"
 }
 
+supervise() {
+  mise exec -C "$root" -- noodle start &
+  child=$!
+  (
+    while kill -0 "$child" 2>/dev/null; do
+      preserve_cook_branches || true
+      sleep 0.05
+    done
+  ) &
+  preserver=$!
+  status=0
+  while kill -0 "$child" 2>/dev/null; do
+    if wait "$child"; then
+      status=0
+    else
+      status=$?
+    fi
+  done
+  wait "$preserver" || true
+  restore_preserved_branches || true
+  return "$status"
+}
+
 drop_acked_stops
 discard_empty_control
 discard_session_pids
 restore_preserved_branches || true
 trap request_stop TERM INT
-
-mise exec -C "$root" -- noodle start &
-child=$!
-(
-  while kill -0 "$child" 2>/dev/null; do
-    preserve_cook_branches || true
-    sleep 0.05
-  done
-) &
-preserver=$!
-status=0
-while kill -0 "$child" 2>/dev/null; do
-  if wait "$child"; then
-    status=0
-  else
-    status=$?
-  fi
-done
-wait "$preserver" || true
-restore_preserved_branches || true
-exit "$status"
+supervise

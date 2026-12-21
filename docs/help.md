@@ -65,6 +65,7 @@ Another process has the port. Use the address in the `listening 127.0.0.1:<port>
 | Message | Fix |
 | --- | --- |
 | `backend must be grok or fixture` | Correct `--backend` or `TRACEFLEET_LIVE_BACKEND`. |
+| `endpoint must not contain credentials` | Remove the user name and password from `TRACEFLEET_OTLP_ENDPOINT`. |
 | `endpoint must be loopback: <url>` | Point `TRACEFLEET_OTLP_ENDPOINT` at `127.0.0.1` or `localhost`. |
 | `refusing to write inside the repo: <path>` | Set `TRACEFLEET_STATE_DIR` to a directory outside this checkout. |
 

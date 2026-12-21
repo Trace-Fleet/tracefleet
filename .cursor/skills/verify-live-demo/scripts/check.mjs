@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { grafanaTraceUrl } from "../../../../packages/otel-spine/demo/live-server.mjs";
-import { assertLoopback } from "../../../../packages/otel-spine/demo/paths.mjs";
+import { assertLoopback, fetchLoopback } from "../../../../packages/otel-spine/demo/paths.mjs";
 import { formatTree } from "../../../../packages/otel-spine/src/spans.js";
 
 const DEFAULT_LIVE_RUNS = "http://127.0.0.1:8790/runs";
@@ -301,7 +301,7 @@ function readTrace(file) {
 
 async function probe(url) {
   try {
-    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(2000) });
+    const res = await fetchLoopback(url, { signal: AbortSignal.timeout(2000) });
     return res.ok;
   } catch {
     return false;
@@ -310,7 +310,7 @@ async function probe(url) {
 
 async function liveReady() {
   try {
-    const res = await fetch(PROBES[0][1], { redirect: "error", signal: AbortSignal.timeout(2000) });
+    const res = await fetchLoopback(PROBES[0][1], { signal: AbortSignal.timeout(2000) });
     if (!res.ok) return false;
     const body = await res.json();
     const backend = body.backend === "fixture" || body.backend === "grok";
@@ -334,11 +334,10 @@ async function doctor() {
 async function postRun() {
   let res;
   try {
-    res = await fetch(liveRunsUrl(), {
+    res = await fetchLoopback(liveRunsUrl(), {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: RUN_BODY,
-      redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
   } catch (error) {
@@ -374,9 +373,8 @@ async function pollTempo(traceId) {
   while (true) {
     let res = null;
     try {
-      res = await fetch(url, {
+      res = await fetchLoopback(url, {
         headers: { accept: "application/json" },
-        redirect: "error",
         signal: AbortSignal.timeout(2000),
       });
     } catch {

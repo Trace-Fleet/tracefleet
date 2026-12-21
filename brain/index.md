@@ -7,6 +7,7 @@
 - [[codebase/local-grafana-replay]]
 - [[codebase/noodle-stop]]
 - [[codebase/preferred-provider]]
+- [[codebase/repo-sec-check]]
 
 ## Principles
 - [[principles]]

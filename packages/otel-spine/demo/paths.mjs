@@ -22,18 +22,24 @@ export function assertOutsideRepo(dir) {
   return abs;
 }
 
-export function assertLoopback(endpoint) {
+export function assertLoopback(endpoint, scheme = "http") {
   let url;
   try {
     url = new URL(endpoint);
   } catch {
-    throw new Error(`bad endpoint: ${endpoint}`);
+    throw new Error("bad endpoint: not a valid URL");
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error(`endpoint must be http(s): ${endpoint}`);
+  if (url.username || url.password) throw new Error("endpoint must not contain credentials");
+  if (url.protocol !== `${scheme}:` && url.protocol !== `${scheme}s:`) {
+    throw new Error(`endpoint must be ${scheme}(s)`);
   }
   if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
     throw new Error(`endpoint must be loopback: ${endpoint}`);
   }
   return url;
+}
+
+export async function fetchLoopback(endpoint, init = {}) {
+  const url = assertLoopback(endpoint);
+  return fetch(url, { ...init, redirect: "error" }); // nosemgrep: agentguard.js-ssrf-fetch -- assertLoopback allows only 127.0.0.1 and localhost
 }
