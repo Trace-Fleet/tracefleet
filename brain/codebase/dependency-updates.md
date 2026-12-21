@@ -1,15 +1,8 @@
-# Dependency updates (Mend Renovate)
+# Dependency updates (GitHub Dependabot)
 
-- Version updates come from `renovate.json`. `.github/dependabot.yml` is removed. GitHub Dependabot security alerts and security-update PRs are not governed by `renovate.json`.
-- `minimumReleaseAge: "5 days"` with the default `internalChecksFilter: "strict"` suppresses branch creation for releases younger than 5 days. Verified in Renovate 45.43.5 (`workers/repository/process/lookup/filter-checks.js`, `workers/repository/update/branch/index.js`). `prCreation: "not-pending"` is not needed for this and would only wait on CI checks.
-- Default `minimumReleaseAgeBehaviour` is `timestamp-required`. The npm, github-tags, and github-releases datasources supply release timestamps, so the cooldown covers npm, mise tools, and GitHub Actions.
-- `"dependencyDashboard": true` is flagged for migration by `renovate-config-validator --strict`. Use `{ "enabled": true }`.
-- `renovate-config-validator` is run with `npx --package renovate@latest`. The `re2` native module is missing locally, so regex validation falls back to RegExp and prints a warning. The config has no regexes.
-- Renovate's local platform reads only git-tracked files. Stage a new `renovate.json` (`git add`, no commit) before a local dry run. The working dry run is `renovate --platform=local --dry-run=lookup --require-config=required --onboarding=false` with `RENOVATE_BASE_DIR` outside the repo and `GITHUB_COM_TOKEN` from `gh auth token`.
-- `packageRules` apply in order and each match overrides earlier values. The `codeql-action` group rule must come after the GitHub Actions group rule.
-- The GitHub Actions manager's `depName` is `owner/repo` (`github/codeql-action`). A subpath such as `/init` is kept in `pathSuffix`, so one `matchDepNames` entry covers init, analyze, and upload-sarif.
-- Semgrep `p/default` rule `renovate-missing-minimum-release-age` checks only inside `packageRules`. A rule using `matchPackageNames`, `matchPackagePatterns`, or `matchDepTypes` must set its own `minimumReleaseAge`, and any value set there must be at least 7 days. The top-level `minimumReleaseAge: "5 days"` is not checked. The rules use `matchFileNames` and `matchDepNames` instead.
-- `renovate.json` sets `minimumReleaseAgePackageManagerSync: true` so npm updates wait for pnpm's 7-day `minimumReleaseAge: 10080` in `pnpm-workspace.yaml` (which Semgrep `pnpm-minimum-release-age` requires), avoiding `ERR_PNPM_NO_MATURE_MATCHING_VERSION` on releases aged 5 to 7 days, while GitHub Actions and mise stay at 5 days.
-- `node` and `pnpm` are pinned in `mise.toml` (mise), `package.json` `packageManager`/`engines` (npm), and `test.yml` `node-version` (github-actions). The `node and pnpm toolchain` group, `matchDepNames` across all three managers, keeps them in one PR. It sets `minimumReleaseAge: "7 days"` because the pnpm sync makes its npm members wait 7 days. Without it, a group could open with only the 5-day mise and Actions members. Semgrep accepts 7 days inside `packageRules`.
-- Renovate also tracks the Semgrep container digest in `semgrep.yml`, and the actionlint and zizmor versions in `workflow-lint.yml`. Dependabot did not track these before.
-- "Interactive mode" is not a Renovate term. The approval gate is `dependencyDashboardApproval`, which this config does not set.
+- Version updates come from `.github/dependabot.yml`. It covers `npm` and `github-actions`, weekly.
+- Both ecosystems need `cooldown.default-days` of at least 7. Semgrep `p/default` rule `dependabot-missing-cooldown` and the zizmor `dependabot-cooldown` audit both fail CI on 5 days. For npm, 7 days also matches `minimumReleaseAge: 10080` in `pnpm-workspace.yaml`, which Semgrep `pnpm-minimum-release-age` requires.
+- Dependabot puts a dependency in the first group that matches it. `codeql-action` must stay above `github-actions-non-major`. It has no `update-types`, so majors stay grouped and every `github/codeql-action/*` step keeps one SHA.
+- Dependabot does not update the `mise.toml` pins, the Semgrep container digest in `semgrep.yml`, the tool versions in `workflow-lint.yml`, or the Node and pnpm versions in `test.yml`. Bump them by hand. Move the Node and pnpm pins in `mise.toml`, `package.json`, and `test.yml` in one PR.
+- Schema check: `uvx check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml`. It does not catch a short cooldown.
+- History: Mend Renovate replaced Dependabot in #62 on 2026-12-19. Ryan chose native Dependabot again on 2026-12-21. Do not run both.
