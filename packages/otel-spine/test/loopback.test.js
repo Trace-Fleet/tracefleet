@@ -44,6 +44,14 @@ test("assertLoopback does not print an endpoint that it cannot parse", () => {
   });
 });
 
+test("assertLoopback does not print an endpoint with the wrong scheme", () => {
+  assert.throws(() => assertLoopback("name:hunter2@127.0.0.1:4319"), (error) => {
+    assert.match(error.message, /^endpoint must be http\(s\)/);
+    assert.doesNotMatch(error.message, /hunter2/);
+    return true;
+  });
+});
+
 test("assertLoopback keeps the http and ws schemes apart", () => {
   assert.equal(assertLoopback("ws://localhost:9322/x", "ws").hostname, "localhost");
   assert.equal(assertLoopback("wss://127.0.0.1:9322/x", "ws").protocol, "wss:");

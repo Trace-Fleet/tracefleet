@@ -31,7 +31,7 @@ export function assertLoopback(endpoint, scheme = "http") {
   }
   if (url.username || url.password) throw new Error("endpoint must not contain credentials");
   if (url.protocol !== `${scheme}:` && url.protocol !== `${scheme}s:`) {
-    throw new Error(`endpoint must be ${scheme}(s): ${endpoint}`);
+    throw new Error(`endpoint must be ${scheme}(s)`);
   }
   if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
     throw new Error(`endpoint must be loopback: ${endpoint}`);
