@@ -4,6 +4,8 @@ Tracefleet is an OpenTelemetry decision-replay layer for multi-agent fleets: it 
 
 `packages/otel-spine` records a chief-of-staff span, propagates [W3C Trace Context](https://www.w3.org/TR/trace-context/) to a worker, and attaches [OpenTelemetry GenAI semantic-convention](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/) spans for the worker's model and tool calls. The spine is code in this repository. [NOTICE.md](NOTICE.md) records prior art and copied files. The fleet stack is [pstack](https://github.com/cursor/plugins/tree/main/pstack).
 
+New here? Start with the [Quick start](docs/quick-start.md). For commands, troubleshooting, and the provider handoff, see [Help](docs/help.md). The [GitHub Wiki](https://github.com/Trace-Fleet/tracefleet/wiki) will hold the same guides after its first page is published.
+
 Status is pre-1.0. Workspace packages are version `0.0.0`. There is no release tag.
 
 ## Run
