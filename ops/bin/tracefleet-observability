@@ -29,8 +29,8 @@ resolve_state() {
 prepare_env() {
   TRACEFLEET_STATE=$(resolve_state)
   export TRACEFLEET_STATE
-  export TRACEFLEET_PROVISIONING=$provisioning
-  export TRACEFLEET_DASHBOARDS=$dashboards
+  export TRACEFLEET_PROVISIONING="$provisioning"
+  export TRACEFLEET_DASHBOARDS="$dashboards"
   if [ -z "${XDG_STATE_HOME:-}" ]; then
     XDG_STATE_HOME=$HOME/.local/state
     export XDG_STATE_HOME
@@ -205,12 +205,10 @@ proc_fields() {
   fi
   stat=$(cat "/proc/$target/stat")
   rest=${stat#*)}
-  set -- $rest
-  if [ "$#" -lt 20 ]; then
-    return 1
-  fi
-  proc_state=$1
-  proc_stamp=${20}
+  read -r proc_state _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ proc_stamp _ <<EOF
+$rest
+EOF
+  [ -n "$proc_stamp" ]
 }
 
 proc_start() {
@@ -271,7 +269,7 @@ start_bg() {
   if [ "${foreground:-0}" -eq 1 ]; then
     sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
   else
-    nohup sh -c 'cd "$1" && shift && exec "$@"' sh "$workdir" "$@" >>"$logfile" 2>&1 &
+    (cd "$workdir" && exec nohup "$@") >>"$logfile" 2>&1 &
   fi
   child=$!
   inflight=$child
