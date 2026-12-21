@@ -115,7 +115,7 @@ async function postOtlp(endpoint, body, timeoutMs) {
   const url = tracesUrl(endpoint);
   if (!url) return;
   try {
-    await fetch(url, {
+    await fetch(url, { // nosemgrep: agentguard.js-ssrf-fetch -- the operator sets the endpoint; span data cannot
       method: "POST",
       headers: { "content-type": "application/json" },
       body,

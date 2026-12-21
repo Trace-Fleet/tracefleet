@@ -299,6 +299,30 @@ test("mailto passes through every time", () => {
   assert.equal(readFileSync(log, "utf8"), "mailto:a@b.c\nmailto:a@b.c\n");
 });
 
+test("a debugging endpoint off loopback is refused before any request", async () => {
+  let hits = 0;
+  const server = createServer((req, res) => {
+    hits += 1;
+    res.end("{}");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.2", resolve));
+  const target = `127.0.0.2:${server.address().port}`;
+  const dir = runtime();
+  try {
+    for (const extra of [
+      { TRACEFLEET_CDP_URL: `http://${target}` },
+      { TRACEFLEET_CDP_PORT: `9322@${target}` },
+    ]) {
+      const result = await run(["--status"], childEnv(dir, extra));
+      assert.equal(hits, 0);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /^xdg-open: endpoint must be loopback/);
+    }
+  } finally {
+    server.close();
+  }
+});
+
 test("a missing Chrome fails before launch", async () => {
   const dir = runtime();
   const empty = join(dir, "empty");

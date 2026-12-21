@@ -37,3 +37,8 @@ export function assertLoopback(endpoint) {
   }
   return url;
 }
+
+export async function fetchLoopback(endpoint, init = {}) {
+  const url = assertLoopback(endpoint);
+  return fetch(url, { ...init, redirect: "error" }); // nosemgrep: agentguard.js-ssrf-fetch -- assertLoopback allows only 127.0.0.1 and localhost
+}
