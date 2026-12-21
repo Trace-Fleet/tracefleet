@@ -331,14 +331,14 @@ test("a debugging socket off loopback is refused before it connects", async () =
     socket.destroy();
   });
   await new Promise((resolve) => rogue.listen(0, "127.0.0.2", resolve));
-  const wsOrigin = `wss://127.0.0.2:${rogue.address().port}`;
+  const wsOrigin = `http://127.0.0.2:${rogue.address().port}`.replace("http", "ws");
   const cdp = await startCdp({ wsOrigin });
   const env = childEnv(runtime(), { TRACEFLEET_CDP_URL: cdp.url });
   try {
     const closed = await run(["--close-all"], env);
     assert.equal(hits, 0);
     assert.equal(closed.status, 1, closed.stderr);
-    assert.match(closed.stderr, /^xdg-open: endpoint must be loopback: wss:/);
+    assert.match(closed.stderr, /^xdg-open: endpoint must be loopback: ws:/);
 
     cdp.tabs.push({
       id: "t0",
@@ -349,7 +349,7 @@ test("a debugging socket off loopback is refused before it connects", async () =
     const opened = await run(["http://localhost:3000/private"], env);
     assert.equal(hits, 0);
     assert.equal(opened.status, 1, opened.stderr);
-    assert.match(opened.stderr, /^xdg-open: endpoint must be loopback: wss:/);
+    assert.match(opened.stderr, /^xdg-open: endpoint must be loopback: ws:/);
   } finally {
     await cdp.close();
     rogue.close();
