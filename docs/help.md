@@ -31,8 +31,8 @@ A flag wins over its environment variable. Pass flags directly, for example `pnp
 
 | Command | What it does |
 | --- | --- |
-| `ops/bin/tracefleet-observability up` | Installs the pinned Tempo plugin if needed, then starts Tempo and Grafana in the background. |
-| `ops/bin/tracefleet-observability up --foreground` | Does the same, and stops both on Ctrl-C. |
+| `ops/bin/tracefleet-observability up` | Starts Tempo, installs the pinned Grafana Tempo plugin if needed, then starts Grafana. Both run in the background. If the plugin install fails, `up` stops the Tempo process it started and exits. |
+| `ops/bin/tracefleet-observability up --foreground` | Does the same, but stays attached to the terminal until Ctrl-C stops both. If both are already running, it returns immediately. |
 | `ops/bin/tracefleet-observability down` | Stops the processes that `up` started. |
 | `ops/bin/tracefleet-observability ensure-plugin` | Installs the Tempo plugin without starting Grafana. |
 | `ops/bin/tracefleet-observability verify <trace-id>` | Runs the dashboard query for a trace and prints the span count. |

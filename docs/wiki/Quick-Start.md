@@ -1,6 +1,6 @@
 This guide takes you from a clone to a replayed trace, then to the live page. Grafana, Tempo, and the systemd units are optional.
 
-For the command list, troubleshooting, and the provider handoff, see [Help](Help).
+For the command list, troubleshooting, and the provider handoff, see [Help](https://github.com/Trace-Fleet/tracefleet/wiki/Help).
 
 ## Prerequisites
 
@@ -56,7 +56,7 @@ The last line is `jsonl=<path>`. That file holds the five spans, one JSON object
 4. Type a prompt and press **Run**. The page shows the same five-span chain as the replay.
 5. Press Ctrl-C to stop the server.
 
-Without `TRACEFLEET_LIVE_BACKEND`, `pnpm live` selects `grok` when the `grok` executable is on `PATH`. A `grok` run starts that CLI with your prompt. A fresh [preferred provider](Help#preferred-provider-handoff) can change the selection.
+Without `TRACEFLEET_LIVE_BACKEND`, `pnpm live` selects `grok` when the `grok` executable is on `PATH`. A `grok` run starts that CLI with your prompt. A fresh [preferred provider](https://github.com/Trace-Fleet/tracefleet/wiki/Help#preferred-provider-handoff) can change the selection.
 
 ## Optional: view traces in Grafana and Tempo
 

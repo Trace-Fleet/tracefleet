@@ -1,5 +1,5 @@
-- [Home](Home)
-- [Quick start](Quick-Start)
-- [Help](Help)
+- [Home](https://github.com/Trace-Fleet/tracefleet/wiki/Home)
+- [Quick start](https://github.com/Trace-Fleet/tracefleet/wiki/Quick-Start)
+- [Help](https://github.com/Trace-Fleet/tracefleet/wiki/Help)
 - [Repository](https://github.com/Trace-Fleet/tracefleet)
 - [Issues](https://github.com/Trace-Fleet/tracefleet/issues)
