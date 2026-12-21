@@ -22,6 +22,26 @@ Use `docs:` or `chore:` for documentation and tooling that do not change runtime
 
 This repository does not add SPDX headers.
 
+## Claude Code hooks
+
+The repository does not turn on Claude Code hooks for you. Two optional hooks print `brain/index.md` when a session starts and rebuild it after an edit under `brain/`. Read `.claude/hooks/inject-brain.sh` and `.claude/hooks/auto-index-brain.sh` before you turn them on.
+
+To load the hooks for one session, run:
+
+```sh
+claude --settings .claude/hooks/settings.local.example.json
+```
+
+To load them in every session in this checkout, copy the example. `-n` keeps a file you already have:
+
+```sh
+cp -n .claude/hooks/settings.local.example.json .claude/settings.local.json
+```
+
+Git ignores the copy, so repeat this step in each worktree. `repo-sec-check` scans files that Git ignores, so it reports CFG067 in a checkout that has the copy. Scan a clean checkout instead.
+
+Without the hooks, read `brain/index.md` first, and update it by hand when you add, rename, or delete a brain file.
+
 ## Documentation
 
 `docs/wiki/` holds the pages for the [GitHub Wiki](https://github.com/Trace-Fleet/tracefleet/wiki). `Quick-Start.md` and `Help.md` there are copies of [docs/quick-start.md](docs/quick-start.md) and [docs/help.md](docs/help.md) with wiki links. Change both copies in the same pull request.
@@ -44,6 +64,8 @@ Pull requests against `main` run these GitHub Actions workflows:
 Every `github/codeql-action/*` step in a workflow must use the same full commit SHA. A mixed init/analyze pin fails Analyze with a version mismatch. Dependabot groups those updates under `codeql-action` in [`.github/dependabot.yml`](.github/dependabot.yml) so they arrive in one PR.
 
 `workflow-lint` pins third-party actions to full commit SHAs, runs zizmor offline, uploads SARIF to code scanning, then re-runs zizmor in plain mode so the job fails on findings. SARIF upload is skipped on `push` events where `github.actor` is `dependabot[bot]` (read-only token); the fail-on-findings step still runs. Run the same gate locally when you edit workflows: `actionlint` and `zizmor --offline .github`.
+
+`repo-sec-check --strict` runs outside CI. Its result on `main` is 0 findings. The [local scan baseline](SECURITY.md#local-scan-baseline) lists the two scoped suppressions and the reason for each.
 
 ## Dependency updates
 

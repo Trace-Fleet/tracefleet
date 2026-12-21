@@ -30,6 +30,8 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Changed
 
+- `repo-sec-check --strict` reports 0 findings, down from 33 ([#68](https://github.com/Trace-Fleet/tracefleet/issues/68)). [SECURITY.md](SECURITY.md#local-scan-baseline) records how each category was resolved.
+- Claude Code hooks are opt-in. `.claude/settings.json` moved to `.claude/hooks/settings.local.example.json`. See [CONTRIBUTING.md](CONTRIBUTING.md#claude-code-hooks).
 - `pnpm-workspace.yaml` sets `blockExoticSubdeps: true`, `minimumReleaseAge: 10080`, and `trustPolicy: no-downgrade` so the Semgrep pnpm rulesets pass on a full tree scan.
 - `adapters/backlog-sync` builds the tags JSON array without mutating `IFS` globally.
 - `@sentry/node` from 11.23.0 to 11.25.0; refresh NOTICE lockfile inventory.
@@ -48,6 +50,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Fixed
 
+- `ops/bin/xdg-open` refuses a debugging endpoint whose host is not `127.0.0.1` or `localhost`, and it refuses redirects. Before, `TRACEFLEET_CDP_URL` or a `TRACEFLEET_CDP_PORT` such as `9322@host` could send its requests to another machine.
 - CodeQL workflow pins `github/codeql-action/init` and `analyze` to the same v4.39.7 commit SHA so Analyze no longer fails when only one sub-action is bumped.
 - `packages/otel-spine/demo/live-demo.mjs` binds an ephemeral loopback port for the one-shot grok log receiver.
 - Grafana's Tempo datasource is installed as catalog plugin 13.5.1 before Grafana starts. The replay dashboard queries by trace id over the last 6 hours, and fixture spans are shifted onto the run clock.
