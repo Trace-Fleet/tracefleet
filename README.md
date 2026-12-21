@@ -42,7 +42,7 @@ pnpm smoke
 
 `pnpm smoke` runs `@tracefleet/telemetry` and prints JSON. It loads the repo-root `.env` when present. With no `SENTRY_DSN`, `sentry.enabled` is `false`. See [Sentry](#sentry).
 
-GitHub Actions workflows under [`.github/workflows/`](.github/workflows/) cover otel-spine tests, ShellCheck, regression-test labeling, dependency review, CodeQL, Semgrep Community Edition (every PR including Dependabot and Renovate, plus push/schedule full scans), and workflow lint (actionlint + zizmor). CodeQL keeps every `github/codeql-action/*` step on one SHA; [`renovate.json`](renovate.json) groups those updates together. Dependency updates come from Mend Renovate with a 5-day cooldown, see [CONTRIBUTING.md](CONTRIBUTING.md#dependency-updates). The Test workflow is not the full root `pnpm test`. The full list is in [CONTRIBUTING.md](CONTRIBUTING.md#ci-checks).
+GitHub Actions workflows under [`.github/workflows/`](.github/workflows/) cover otel-spine tests, ShellCheck, regression-test labeling, dependency review, CodeQL, Semgrep Community Edition (every PR including Dependabot, plus push/schedule full scans), and workflow lint (actionlint + zizmor). CodeQL keeps every `github/codeql-action/*` step on one SHA; [`.github/dependabot.yml`](.github/dependabot.yml) groups those updates together. Dependency updates come from GitHub Dependabot with a 7-day cooldown, see [CONTRIBUTING.md](CONTRIBUTING.md#dependency-updates). The Test workflow is not the full root `pnpm test`. The full list is in [CONTRIBUTING.md](CONTRIBUTING.md#ci-checks).
 
 ## 90-second demo
 
