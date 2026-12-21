@@ -50,7 +50,8 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Fixed
 
-- `ops/bin/xdg-open` refuses a debugging endpoint whose host is not `127.0.0.1` or `localhost`, and it refuses redirects. Before, `TRACEFLEET_CDP_URL` or a `TRACEFLEET_CDP_PORT` such as `9322@host` could send its requests to another machine.
+- `ops/bin/xdg-open` refuses a debugging endpoint whose host is not `127.0.0.1` or `localhost`, and it refuses redirects. Before, `TRACEFLEET_CDP_URL` or a `TRACEFLEET_CDP_PORT` such as `9322@host` could send its requests to another machine. It also refuses a `webSocketDebuggerUrl` on another host.
+- Loopback endpoints with credentials, including `TRACEFLEET_OTLP_ENDPOINT` for `pnpm live`, are an error. Before, requests to them failed without a message.
 - CodeQL workflow pins `github/codeql-action/init` and `analyze` to the same v4.39.7 commit SHA so Analyze no longer fails when only one sub-action is bumped.
 - `packages/otel-spine/demo/live-demo.mjs` binds an ephemeral loopback port for the one-shot grok log receiver.
 - Grafana's Tempo datasource is installed as catalog plugin 13.5.1 before Grafana starts. The replay dashboard queries by trace id over the last 6 hours, and fixture spans are shifted onto the run clock.

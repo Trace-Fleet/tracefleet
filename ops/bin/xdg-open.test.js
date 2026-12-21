@@ -74,7 +74,7 @@ function attachFrames(socket, onText) {
   });
 }
 
-function startCdp({ listDelayMs = 0, blankNew = false, badList = "" } = {}) {
+function startCdp({ listDelayMs = 0, blankNew = false, badList = "", wsOrigin = "" } = {}) {
   const tabs = [];
   const events = [];
   const sockets = new Set();
@@ -95,7 +95,7 @@ function startCdp({ listDelayMs = 0, blankNew = false, badList = "" } = {}) {
       res.end(text);
     };
     if (req.method === "GET" && path === "/json/version") {
-      json({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser` });
+      json({ webSocketDebuggerUrl: `${wsOrigin || `ws://127.0.0.1:${port}`}/devtools/browser` });
       return;
     }
     if (req.method === "GET" && path === "/json/list" && badList) {
@@ -309,17 +309,50 @@ test("a debugging endpoint off loopback is refused before any request", async ()
   const target = `127.0.0.2:${server.address().port}`;
   const dir = runtime();
   try {
-    for (const extra of [
-      { TRACEFLEET_CDP_URL: `http://${target}` },
-      { TRACEFLEET_CDP_PORT: `9322@${target}` },
+    for (const [extra, message] of [
+      [{ TRACEFLEET_CDP_URL: `http://${target}` }, /^xdg-open: endpoint must be loopback/],
+      [{ TRACEFLEET_CDP_PORT: `9322@${target}` }, /^xdg-open: endpoint must not contain credentials/],
     ]) {
       const result = await run(["--status"], childEnv(dir, extra));
       assert.equal(hits, 0);
       assert.equal(result.status, 1, result.stderr);
-      assert.match(result.stderr, /^xdg-open: endpoint must be loopback/);
+      assert.match(result.stderr, message);
     }
   } finally {
     server.close();
+  }
+});
+
+test("a debugging socket off loopback is refused before it connects", async () => {
+  let hits = 0;
+  const rogue = createServer();
+  rogue.on("connection", (socket) => {
+    hits += 1;
+    socket.destroy();
+  });
+  await new Promise((resolve) => rogue.listen(0, "127.0.0.2", resolve));
+  const wsOrigin = `ws://127.0.0.2:${rogue.address().port}`;
+  const cdp = await startCdp({ wsOrigin });
+  const env = childEnv(runtime(), { TRACEFLEET_CDP_URL: cdp.url });
+  try {
+    const closed = await run(["--close-all"], env);
+    assert.equal(hits, 0);
+    assert.equal(closed.status, 1, closed.stderr);
+    assert.match(closed.stderr, /^xdg-open: endpoint must be loopback: ws:/);
+
+    cdp.tabs.push({
+      id: "t0",
+      type: "page",
+      url: "http://localhost:3000/",
+      webSocketDebuggerUrl: `${wsOrigin}/devtools/page/t0`,
+    });
+    const opened = await run(["http://localhost:3000/private"], env);
+    assert.equal(hits, 0);
+    assert.equal(opened.status, 1, opened.stderr);
+    assert.match(opened.stderr, /^xdg-open: endpoint must be loopback: ws:/);
+  } finally {
+    await cdp.close();
+    rogue.close();
   }
 });
 

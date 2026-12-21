@@ -208,7 +208,7 @@ function messageText(data) {
 
 function cdpCall(wsUrl, method, params, tolerateClose) {
   return new Promise((resolvePromise, reject) => {
-    const ws = new WebSocket(wsUrl);
+    const ws = new WebSocket(assertLoopback(wsUrl, "ws"));
     let done = false;
     const timer = setTimeout(() => {
       if (done) return;

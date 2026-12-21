@@ -16,7 +16,7 @@ Do not commit `.env`, DSNs, tokens, private keys, or identity attributes. `.env.
 
 `pnpm live` listens on `127.0.0.1` and a free port (`8790`, or `TRACEFLEET_LIVE_PORT`, or another loopback port if that one is taken). The grok backend also listens on `127.0.0.1` for OTLP logs. That port is `TRACEFLEET_LOG_PORT`, or an ephemeral port when the variable is unset. A set `TRACEFLEET_OTLP_ENDPOINT` must be a loopback `http` or `https` URL. Live JSONL is mode `0600` under the tracefleet state directory, outside the repository.
 
-`ops/bin/xdg-open` starts Chrome with remote debugging on `127.0.0.1` and port `9322`, unless `TRACEFLEET_CDP_PORT` or `TRACEFLEET_CDP_URL` is set. Either way, the debugging endpoint must be on `127.0.0.1` or `localhost`, and redirects are refused. Any local process can connect to that port. The profile is not the everyday browser profile.
+`ops/bin/xdg-open` starts Chrome with remote debugging on `127.0.0.1` and port `9322`, unless `TRACEFLEET_CDP_PORT` or `TRACEFLEET_CDP_URL` is set. Either way, the debugging endpoint must be on `127.0.0.1` or `localhost`, and redirects are refused. The same host rule applies to the WebSocket URL that the endpoint returns. A URL with credentials is an error. Any local process can connect to that port. The profile is not the everyday browser profile.
 
 The noodle user unit on `main` does not set `DISPLAY` or `WAYLAND_DISPLAY`. It does not open a public listen socket of its own.
 
@@ -36,10 +36,10 @@ The 33 findings in #68 were resolved as follows:
 
 The rule flags every `fetch` whose URL is not a literal, and it cannot see validation. Two lines therefore carry a `nosemgrep` comment for that one rule:
 
-- `fetchLoopback` in `packages/otel-spine/demo/paths.mjs`. The line before the call rejects every host except `127.0.0.1` and `localhost`, and the call refuses redirects.
+- `fetchLoopback` in `packages/otel-spine/demo/paths.mjs`. The line before the call rejects credentials and every host except `127.0.0.1` and `localhost`, and the call refuses redirects.
 - `postOtlp` in `packages/otel-spine/src/export.js`. The endpoint comes from the operator, through `TRACEFLEET_OTLP_ENDPOINT` or the `otlpEndpoint` option. Span data cannot change it. An operator may export to any `http` or `https` collector, so there is no host allowlist. The call refuses redirects.
 
-`tools/check-comments.js` rejects a `nosemgrep` comment that does not name exactly one rule and give a reason.
+`tools/check-comments.js` rejects a `nosemgrep` comment that does not name exactly one rule and give a reason on one line.
 
 ## Supported versions
 

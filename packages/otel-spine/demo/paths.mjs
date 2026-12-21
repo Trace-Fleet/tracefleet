@@ -22,15 +22,16 @@ export function assertOutsideRepo(dir) {
   return abs;
 }
 
-export function assertLoopback(endpoint) {
+export function assertLoopback(endpoint, scheme = "http") {
   let url;
   try {
     url = new URL(endpoint);
   } catch {
     throw new Error(`bad endpoint: ${endpoint}`);
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error(`endpoint must be http(s): ${endpoint}`);
+  if (url.username || url.password) throw new Error("endpoint must not contain credentials");
+  if (url.protocol !== `${scheme}:` && url.protocol !== `${scheme}s:`) {
+    throw new Error(`endpoint must be ${scheme}(s): ${endpoint}`);
   }
   if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
     throw new Error(`endpoint must be loopback: ${endpoint}`);

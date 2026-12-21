@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { fetchLoopback } from "../demo/paths.mjs";
+import { assertLoopback, fetchLoopback } from "../demo/paths.mjs";
 
 function listen(host, onRequest) {
   const server = createServer(onRequest);
@@ -19,13 +19,28 @@ test("fetchLoopback refuses other hosts before it connects", async () => {
   });
   const port = other.address().port;
   try {
-    for (const url of [`http://127.0.0.2:${port}/`, `http://127.0.0.1:1@127.0.0.2:${port}/`]) {
-      await assert.rejects(fetchLoopback(url), /endpoint must be loopback/);
-    }
+    await assert.rejects(fetchLoopback(`http://127.0.0.2:${port}/`), /endpoint must be loopback/);
+    await assert.rejects(fetchLoopback(`http://127.0.0.1:1@127.0.0.2:${port}/`), /must not contain credentials/);
     assert.equal(hits, 0);
   } finally {
     other.close();
   }
+});
+
+test("assertLoopback rejects credentials without printing them", () => {
+  for (const userinfo of ["name", ":hunter2", "name:hunter2"]) {
+    assert.throws(() => assertLoopback(`http://${userinfo}@127.0.0.1:4319/`), (error) => {
+      assert.match(error.message, /^endpoint must not contain credentials$/);
+      return true;
+    });
+  }
+});
+
+test("assertLoopback keeps the http and ws schemes apart", () => {
+  assert.equal(assertLoopback("ws://localhost:9322/x", "ws").hostname, "localhost");
+  assert.equal(assertLoopback("wss://127.0.0.1:9322/x", "ws").protocol, "wss:");
+  assert.throws(() => assertLoopback("http://127.0.0.1:9322/", "ws"), /must be ws\(s\)/);
+  assert.throws(() => assertLoopback("ws://127.0.0.1:9322/"), /must be http\(s\)/);
 });
 
 test("fetchLoopback does not follow a redirect, even when the caller asks", async () => {
