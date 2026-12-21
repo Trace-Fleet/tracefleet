@@ -125,8 +125,8 @@ test("a postfix increment does not turn division into a regex", () => {
 test("a nosemgrep directive needs one rule id and a reason", () => {
   const checker = fileURLToPath(new URL("./check-comments.js", import.meta.url));
   const file = join(mkdtempSync(join(tmpdir(), "check-comments-")), "sample.js");
-  const statusOf = (directive) => {
-    writeFileSync(file, `call(); // ${directive}\n`);
+  const statusOf = (directive, open = "//", close = "") => {
+    writeFileSync(file, `call(); ${open} ${directive}${close}\n`);
     return spawnSync(process.execPath, [checker, file], { encoding: "utf8" }).status;
   };
   assert.equal(statusOf("nosemgrep: agentguard.js-ssrf-fetch -- loopback only"), 0);
@@ -134,4 +134,7 @@ test("a nosemgrep directive needs one rule id and a reason", () => {
   assert.equal(statusOf("nosem"), 1);
   assert.equal(statusOf("nosemgrep: agentguard.js-ssrf-fetch"), 1);
   assert.equal(statusOf("nosemgrep: rule.one, rule.two -- reason"), 1);
+  assert.equal(statusOf("nosemgrep: rule.one -- reason", "/*", " */"), 0);
+  assert.equal(statusOf("nosemgrep: rule.one -- reason\nmore", "/*", " */"), 1);
+  assert.equal(statusOf("nosemgrep: rule.one -- reason\n", "/*", " */"), 1);
 });

@@ -24,7 +24,7 @@ function directiveStatus(body) {
     return /^\s*shellcheck\s+disable=\S+\s+#\s+\S/.test(body) ? "allow" : "bare";
   }
   if (/^nosem(?:grep)?\b/.test(text)) {
-    return /^nosemgrep: [\w.-]+ -- \S/.test(text) ? "allow" : "bare";
+    return /^[ \t]*nosemgrep: [\w.-]+ -- \S.*$/.test(body) ? "allow" : "bare";
   }
   if (/^eslint-disable/.test(text)) {
     return /--\s+\S/.test(text) ? "allow" : "bare";
