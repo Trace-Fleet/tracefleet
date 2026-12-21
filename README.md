@@ -10,7 +10,7 @@ Status is pre-1.0. Workspace packages are version `0.0.0`. There is no release t
 
 ### Prerequisites
 
-[mise](https://mise.jdx.dev/) reads [`mise.toml`](mise.toml), which pins Node 26.14.0, pnpm 12.26.0, and noodle 0.1.5. [`package.json`](package.json) requires Node `>=26.14.0` and sets `packageManager` to `pnpm@12.26.0`.
+[mise](https://mise.jdx.dev/) reads [`mise.toml`](mise.toml), which pins Node 26.15.0, pnpm 12.29.0, and noodle 0.1.5. [`package.json`](package.json) requires Node `>=26.15.0` and sets `packageManager` to `pnpm@12.29.0`.
 
 ```sh
 mise install
