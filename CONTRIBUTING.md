@@ -22,6 +22,10 @@ Use `docs:` or `chore:` for documentation and tooling that do not change runtime
 
 This repository does not add SPDX headers.
 
+## Documentation
+
+`docs/wiki/` holds the pages for the [GitHub Wiki](https://github.com/Trace-Fleet/tracefleet/wiki). `Quick-Start.md` and `Help.md` there are copies of [docs/quick-start.md](docs/quick-start.md) and [docs/help.md](docs/help.md) with wiki links. Change both copies in the same pull request.
+
 ## CI checks
 
 Pull requests against `main` run these GitHub Actions workflows:

@@ -10,6 +10,7 @@ There are no release tags. Package versions are `0.0.0`. Everything below is unr
 
 ### Added
 
+- [Quick start](docs/quick-start.md) and [Help](docs/help.md) guides, linked from the README, with matching GitHub Wiki pages in `docs/wiki/`.
 - Chief-of-staff replay and live demo read the shared preferred-provider file and honor a valid confirmation newer than 24 hours, unless the caller already chose a provider or backend. Missing, stale, and invalid files are ignored. The reader never writes the file. Span attributes record the honored provider, its source, or why the file was ignored. Contract: [Trace-Fleet/tracefleet-health#7](https://github.com/Trace-Fleet/tracefleet-health/issues/7). Tracking: [#57](https://github.com/Trace-Fleet/tracefleet/issues/57).
 - Semgrep Community Edition CI scan (`.github/workflows/semgrep.yml`): public rulesets `p/default` and `p/github-actions`, no `SEMGREP_APP_TOKEN`. Runs on every pull request (including Dependabot and Renovate), push to `main`/`master`, and daily. Pull requests baseline against the Actions merge-commit base so only new findings fail; pushes and schedule scan the full tree.
 - Live-demo verification skill at [`.cursor/skills/verify-live-demo/SKILL.md`](.cursor/skills/verify-live-demo/SKILL.md). It posts the fixture run, polls Tempo, and checks the five-span tree and a used link.
