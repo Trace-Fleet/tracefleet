@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PALETTES, STORAGE_KEY } from "../demo/accessibility.mjs";
-import { accessibilityModule, livePage } from "../demo/live-server.mjs";
+import { PALETTES, STORAGE_KEY } from "../../demo/accessibility.mjs";
+import { accessibilityModule, livePage } from "../../demo/live-server.mjs";
 
 const BROWSERS = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"];
 const RUN_A = "a".repeat(16);
@@ -94,6 +94,14 @@ function startPageServer() {
   });
 }
 
+function signalGroup(pid, signal) {
+  try {
+    process.kill(-pid, signal);
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+  }
+}
+
 async function launchBrowser(profile) {
   const args = [
     "--headless=new",
@@ -107,7 +115,7 @@ async function launchBrowser(profile) {
     "about:blank",
   ];
   if (process.env.CI) args.unshift("--no-sandbox");
-  const child = spawn(browser, args, { stdio: "ignore" });
+  const child = spawn(browser, args, { stdio: "ignore", detached: true });
   const portFile = join(profile, "DevToolsActivePort");
   const port = await until(() => {
     try {
@@ -157,8 +165,11 @@ async function launchBrowser(profile) {
     once,
     async close() {
       socket.close();
-      child.kill("SIGKILL");
-      await new Promise((resolve) => (child.exitCode != null ? resolve() : child.once("exit", resolve)));
+      const exited = new Promise((resolve) => (child.exitCode != null || child.signalCode ? resolve() : child.once("exit", resolve)));
+      signalGroup(child.pid, "SIGTERM");
+      await Promise.race([exited, delay(5000)]);
+      signalGroup(child.pid, "SIGKILL");
+      await exited;
     },
   };
 }
@@ -169,6 +180,18 @@ function pageTools(cdp) {
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || expression);
     return result.result.value;
   }
+  async function call(fn, ...args) {
+    const { result: page } = await cdp.send("Runtime.evaluate", { expression: "document" });
+    const result = await cdp.send("Runtime.callFunctionOn", {
+      objectId: page.objectId,
+      functionDeclaration: fn.toString(),
+      arguments: args.map((value) => ({ value })),
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || fn.toString());
+    return result.result.value;
+  }
   async function key(name) {
     const codes = { Enter: 13, Escape: 27, Tab: 9 };
     const base = { key: name, code: name, windowsVirtualKeyCode: codes[name] };
@@ -176,7 +199,10 @@ function pageTools(cdp) {
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
   }
   async function click(selector) {
-    const box = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + 5, y: r.top + r.height / 2 }; })()`);
+    const box = await call((target) => {
+      const rect = document.querySelector(target).getBoundingClientRect();
+      return { x: rect.left + 5, y: rect.top + rect.height / 2 };
+    }, selector);
     for (const type of ["mousePressed", "mouseReleased"]) {
       await cdp.send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
     }
@@ -186,7 +212,7 @@ function pageTools(cdp) {
     await cdp.send("Page.navigate", { url });
     await loaded;
   }
-  return { evaluate, key, click, load };
+  return { evaluate, call, key, click, load };
 }
 
 function hexToRgb(hex) {
@@ -202,8 +228,9 @@ test("the live page renders accessible cues and settings in a real browser", { s
   const profile = mkdtempSync(join(tmpdir(), "tracefleet-chrome-"));
   const server = await startPageServer();
   const cdp = await launchBrowser(profile);
-  const { evaluate, key, click, load } = pageTools(cdp);
-  const text = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent.replace(/\\s+/g, " ").trim()`);
+  const { evaluate, call, key, click, load } = pageTools(cdp);
+  const text = (selector) => call((target) => document.querySelector(target).textContent.replace(/\s+/g, " ").trim(), selector);
+  const runButton = (runId) => `#runs button[data-run-id="${runId}"]`;
   try {
     await load(server.url);
     await until(() => server.clients.size === 1, "the event stream");
@@ -233,13 +260,13 @@ test("the live page renders accessible cues and settings in a real browser", { s
         ],
       });
       await until(() => evaluate(`document.querySelectorAll("#runs button").length === 2`), "two trace buttons");
-      assert.equal(await text(`#runs button[data-run-id="${RUN_A}"]`), "11111111 ✓ OK fixture");
-      assert.equal(await text(`#runs button[data-run-id="${RUN_B}"]`), "22222222 ⊘ Cancelled fixture");
+      assert.equal(await text(runButton(RUN_A)), "11111111 ✓ OK fixture");
+      assert.equal(await text(runButton(RUN_B)), "22222222 ⊘ Cancelled fixture");
       assert.equal(await text("#tree"), "○ Idle No spans in memory for this trace yet");
     });
 
     await t.test("span status cells pair glyphs with labels and keyboard focus survives re-render", async () => {
-      await evaluate(`document.querySelector('#runs button[data-run-id="${RUN_A}"]').focus()`);
+      await call((target) => document.querySelector(target).focus(), runButton(RUN_A));
       await key("Enter");
       await until(() => evaluate(`document.querySelectorAll("#tree td.status").length === 4`), "four span rows");
       const cells = await evaluate(`[...document.querySelectorAll("#tree td.status")].map((cell) => cell.textContent.trim())`);
@@ -295,7 +322,8 @@ test("the live page renders accessible cues and settings in a real browser", { s
 
     await t.test("settings persist, apply before first paint, and reset", async () => {
       await evaluate(`(() => { const select = document.querySelector("#a11y-theme"); select.value = "light"; select.dispatchEvent(new Event("change")); })()`);
-      const saved = JSON.parse(await evaluate(`localStorage.getItem(${JSON.stringify(STORAGE_KEY)})`));
+      const stored = () => call((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+      const saved = await stored();
       assert.equal(saved.theme, "light");
       assert.equal(await evaluate(`getComputedStyle(document.body).backgroundColor`), hexToRgb(PALETTES.light.default.bg));
       server.state.moduleDelayMs = 400;
@@ -312,12 +340,12 @@ test("the live page renders accessible cues and settings in a real browser", { s
       assert.ok(timing.paint >= timing.module, `first paint at ${timing.paint}ms came before the settings module at ${timing.module}ms`);
       await evaluate(`document.querySelector("#a11y-toggle").click()`);
       await evaluate(`document.querySelector("#a11y-reset").click()`);
-      assert.equal(JSON.parse(await evaluate(`localStorage.getItem(${JSON.stringify(STORAGE_KEY)})`)).theme, "dark");
+      assert.equal((await stored()).theme, "dark");
       assert.equal(await evaluate(`getComputedStyle(document.body).backgroundColor`), hexToRgb(PALETTES.dark.default.bg));
     });
   } finally {
     await cdp.close();
     await server.close();
-    rmSync(profile, { recursive: true, force: true });
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
