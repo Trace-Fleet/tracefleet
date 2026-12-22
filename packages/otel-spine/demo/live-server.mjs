@@ -43,6 +43,7 @@ const VISIBLE_KEYS = [
 ];
 
 const page = readFileSync(fileURLToPath(new URL("./live.html", import.meta.url)));
+const accessibilityModule = readFileSync(fileURLToPath(new URL("./accessibility.mjs", import.meta.url)));
 const fixtureWorker = fileURLToPath(new URL("./fixture-worker.mjs", import.meta.url));
 
 function delay(ms) {
@@ -1075,8 +1076,21 @@ export async function startLive(options = {}) {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     try {
       if (req.method === "GET" && url.pathname === "/") {
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": page.length });
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-length": page.length,
+          "x-content-type-options": "nosniff",
+        });
         res.end(page);
+        return;
+      }
+      if (req.method === "GET" && url.pathname === "/accessibility.mjs") {
+        res.writeHead(200, {
+          "content-type": "text/javascript; charset=utf-8",
+          "content-length": accessibilityModule.length,
+          "x-content-type-options": "nosniff",
+        });
+        res.end(accessibilityModule);
         return;
       }
       if (req.method === "GET" && url.pathname === "/health") {
