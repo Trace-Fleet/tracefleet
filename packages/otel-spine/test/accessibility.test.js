@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CONTRAST_PAIRS,
   DEFAULTS,
+  NOTICES,
   FLAGS,
   PALETTE_NAMES,
   PALETTES,
@@ -12,6 +13,7 @@ import {
   THEMES,
   applySettings,
   contrastRatio,
+  defaultStyle,
   loadSettings,
   normalizeSettings,
   relativeLuminance,
@@ -20,7 +22,7 @@ import {
 } from "../demo/accessibility.mjs";
 
 const TOKENS = [
-  "bg", "panel", "field", "line", "text", "muted", "ok", "run", "err", "cancel", "idle",
+  "bg", "panel", "field", "line", "control", "text", "muted", "ok", "run", "err", "cancel", "idle",
   "accent", "buttonBg", "buttonText", "providerBg", "providerText", "localBg", "localText", "focus",
 ];
 
@@ -92,6 +94,8 @@ test("contrast pairs cover every text and focus surface the page uses", () => {
     ["providerText", "providerBg", 4.5],
     ["localText", "localBg", 4.5],
     ["focus", "bg", 3], ["focus", "panel", 3],
+    ["buttonBg", "panel", 3],
+    ["control", "bg", 3], ["control", "panel", 3], ["control", "field", 3],
   ];
   for (const [fg, bg, min] of required) {
     const found = CONTRAST_PAIRS.find(([a, b]) => a === fg && b === bg);
@@ -260,5 +264,22 @@ test("colorblind-safe status colors stay apart under simulated dichromacy", () =
         }
       }
     }
+  }
+});
+
+test("notices name a glyph, a label, and a palette token", () => {
+  for (const [name, notice] of Object.entries(NOTICES)) {
+    assert.ok(notice.glyph.trim() && notice.label.trim(), name);
+    assert.ok(TOKENS.includes(notice.token), name);
+  }
+});
+
+test("defaultStyle declares every default palette token before the module runs", () => {
+  const style = defaultStyle();
+  assert.match(style, /color-scheme: dark;/);
+  assert.match(style, /--scale: 1;/);
+  for (const [token, value] of Object.entries(PALETTES.dark.default)) {
+    const name = `--${token.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+    assert.ok(style.includes(`${name}: ${value};`), `${name} missing`);
   }
 });

@@ -21,6 +21,7 @@ import { applyProvenance, considerTime, createGrokSession, openSpan, openWorkerS
 import { applyWorktreeStamp, readWorktree, withWorktreeResource } from "../src/stamp.js";
 import { enclose } from "../src/spans.js";
 import { assertLoopback, assertOutsideRepo, tracefleetStateDir } from "./paths.mjs";
+import { defaultStyle } from "./accessibility.mjs";
 
 export const DEFAULT_LOG_PORT = 0;
 export const DEFAULT_LIVE_PORT = 8790;
@@ -42,8 +43,16 @@ const VISIBLE_KEYS = [
   "vcs.repository.url.full",
 ];
 
-const page = readFileSync(fileURLToPath(new URL("./live.html", import.meta.url)));
-const accessibilityModule = readFileSync(fileURLToPath(new URL("./accessibility.mjs", import.meta.url)));
+const DEFAULT_STYLE_SLOT = '<style id="a11y-defaults"></style>';
+
+function renderPage() {
+  const html = readFileSync(fileURLToPath(new URL("./live.html", import.meta.url)), "utf8");
+  if (!html.includes(DEFAULT_STYLE_SLOT)) throw new Error("live.html lost its a11y-defaults style slot");
+  return Buffer.from(html.replace(DEFAULT_STYLE_SLOT, `<style id="a11y-defaults">${defaultStyle()}</style>`));
+}
+
+export const livePage = renderPage();
+export const accessibilityModule = readFileSync(fileURLToPath(new URL("./accessibility.mjs", import.meta.url)));
 const fixtureWorker = fileURLToPath(new URL("./fixture-worker.mjs", import.meta.url));
 
 function delay(ms) {
@@ -1078,15 +1087,17 @@ export async function startLive(options = {}) {
       if (req.method === "GET" && url.pathname === "/") {
         res.writeHead(200, {
           "content-type": "text/html; charset=utf-8",
-          "content-length": page.length,
+          "cache-control": "no-cache",
+          "content-length": livePage.length,
           "x-content-type-options": "nosniff",
         });
-        res.end(page);
+        res.end(livePage);
         return;
       }
       if (req.method === "GET" && url.pathname === "/accessibility.mjs") {
         res.writeHead(200, {
           "content-type": "text/javascript; charset=utf-8",
+          "cache-control": "no-cache",
           "content-length": accessibilityModule.length,
           "x-content-type-options": "nosniff",
         });

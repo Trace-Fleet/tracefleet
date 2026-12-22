@@ -30,6 +30,7 @@ export const PALETTES = deepFreeze({
       panel: "#1c2118",
       field: "#10140e",
       line: "#3a4234",
+      control: "#6a7264",
       text: "#e7ecdf",
       muted: "#a3ac9a",
       ok: "#b6d98a",
@@ -51,6 +52,7 @@ export const PALETTES = deepFreeze({
       panel: "#1b1e23",
       field: "#0f1114",
       line: "#3a4049",
+      control: "#686e75",
       text: "#eceff3",
       muted: "#a8afba",
       ok: "#2d9cfb",
@@ -72,6 +74,7 @@ export const PALETTES = deepFreeze({
       panel: "#0a0a0a",
       field: "#000000",
       line: "#9a9a9a",
+      control: "#9a9a9a",
       text: "#ffffff",
       muted: "#d6d6d6",
       ok: "#5cff8a",
@@ -95,6 +98,7 @@ export const PALETTES = deepFreeze({
       panel: "#ffffff",
       field: "#f1f3ec",
       line: "#c3cab8",
+      control: "#82897a",
       text: "#1d2318",
       muted: "#555e4d",
       ok: "#2f6b1f",
@@ -116,6 +120,7 @@ export const PALETTES = deepFreeze({
       panel: "#ffffff",
       field: "#f0f1f3",
       line: "#c0c5cd",
+      control: "#81858c",
       text: "#1a1d21",
       muted: "#535965",
       ok: "#1163a6",
@@ -137,6 +142,7 @@ export const PALETTES = deepFreeze({
       panel: "#fafafa",
       field: "#ffffff",
       line: "#4a4a4a",
+      control: "#4a4a4a",
       text: "#000000",
       muted: "#2e2e2e",
       ok: "#00602a",
@@ -164,6 +170,10 @@ export const STATUS = deepFreeze({
   idle: { token: "idle", glyph: "○", label: "Idle" },
 });
 
+export const NOTICES = deepFreeze({
+  bounds: { glyph: "◷", label: "Memory window", token: "run" },
+});
+
 export const FLAGS = deepFreeze({
   provider: { glyph: "⚠", label: "Provider degradation", bg: "providerBg", fg: "providerText" },
   local: { glyph: "◆", label: "Likely local bug", bg: "localBg", fg: "localText" },
@@ -185,6 +195,10 @@ export const CONTRAST_PAIRS = deepFreeze([
   ["accent", "bg", TEXT],
   ["accent", "panel", TEXT],
   ["buttonText", "buttonBg", TEXT],
+  ["buttonBg", "panel", NON_TEXT],
+  ["control", "bg", NON_TEXT],
+  ["control", "panel", NON_TEXT],
+  ["control", "field", NON_TEXT],
   ...Object.values(FLAGS).map(({ fg, bg }) => [fg, bg, TEXT]),
   ["focus", "bg", NON_TEXT],
   ["focus", "panel", NON_TEXT],
@@ -273,4 +287,18 @@ export function applySettings(root, raw) {
   root.style.setProperty("--scale", String(TEXT_SCALES[settings.textScale]));
   root.style.setProperty("color-scheme", settings.theme);
   return settings;
+}
+
+export function defaultStyle() {
+  const palette = PALETTES[DEFAULTS.theme][DEFAULTS.palette];
+  const tokens = Object.entries(palette).map(([token, value]) => `${tokenProperty(token)}: ${value};`);
+  return `:root { color-scheme: ${DEFAULTS.theme}; --scale: ${TEXT_SCALES[DEFAULTS.textScale]}; ${tokens.join(" ")} }`;
+}
+
+export function browserStorage(scope) {
+  try {
+    return scope.localStorage;
+  } catch {
+    return null;
+  }
 }

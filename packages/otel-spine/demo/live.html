@@ -5,8 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>tracefleet live</title>
   <link rel="modulepreload" href="/accessibility.mjs">
+  <style id="a11y-defaults"></style>
+  <script type="module" async blocking="render">
+    import { applySettings, browserStorage, loadSettings } from "/accessibility.mjs";
+    applySettings(document.documentElement, loadSettings(browserStorage(window)));
+  </script>
   <style>
-    :root { color-scheme: dark; }
     html { font-size: calc(15px * var(--scale, 1)); }
     * { box-sizing: border-box; }
     body {
@@ -34,6 +38,7 @@
     #bounds { color: var(--run); margin: 0 0 0.8rem; }
     #bounds:empty { display: none; }
     #form-error { color: var(--err); }
+    #form-error:empty { display: none; }
     .flag {
       margin: 0;
       padding: 0.65rem 0.8rem;
@@ -49,7 +54,7 @@
       min-height: 5rem;
       resize: vertical;
       border-radius: 8px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--control);
       background: var(--field);
       color: var(--text);
       padding: 0.65rem;
@@ -58,7 +63,7 @@
     .row { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: center; }
     select, button {
       border-radius: 8px;
-      border: 1px solid var(--line);
+      border: 1px solid var(--control);
       background: var(--field);
       color: var(--text);
       padding: 0.55rem 0.8rem;
@@ -261,7 +266,9 @@
       DEFAULTS,
       FLAGS,
       STATUS,
+      NOTICES,
       applySettings,
+      browserStorage,
       loadSettings,
       normalizeSettings,
       saveSettings,
@@ -284,15 +291,7 @@
       calmMotion: document.querySelector("#a11y-motion"),
     };
 
-    function storageOrNull() {
-      try {
-        return window.localStorage;
-      } catch {
-        return null;
-      }
-    }
-
-    const store = storageOrNull();
+    const store = browserStorage(window);
 
     function syncControls(settings) {
       for (const [key, control] of Object.entries(selectControls)) control.value = settings[key];
@@ -324,12 +323,17 @@
     }
     a11yReset.addEventListener("click", () => commit({ ...DEFAULTS }));
     a11yToggle.addEventListener("click", () => setPanelOpen(a11yPanel.hidden));
+    const a11yScope = document.querySelector("header");
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || a11yPanel.hidden) return;
-      const active = document.activeElement;
-      if (active !== a11yToggle && !a11yPanel.contains(active)) return;
       setPanelOpen(false);
       a11yToggle.focus();
+    });
+    a11yScope.addEventListener("focusout", (event) => {
+      if (event.relatedTarget && !a11yScope.contains(event.relatedTarget)) setPanelOpen(false);
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!a11yScope.contains(event.target)) setPanelOpen(false);
     });
 
     const runs = new Map();
@@ -401,6 +405,14 @@
       return Object.entries(span.attributes || []).map(([key, value]) => `${key}=${value}`).join(" ");
     }
 
+    function notice(name, text) {
+      const entry = NOTICES[name];
+      const node = cue(entry.glyph, entry.label);
+      node.className = "badge";
+      node.style.color = `var(${tokenProperty(entry.token)})`;
+      return [node, document.createTextNode(` ${text}`)];
+    }
+
     function emptyRow(text) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
@@ -415,6 +427,7 @@
     function render() {
       const busy = [...runs.values()].some((run) => run.status === "running");
       runButton.disabled = busy;
+      const focusedRun = runList.contains(document.activeElement) ? document.activeElement.dataset.runId : null;
       clear(runList);
       if (!runs.size) {
         const item = document.createElement("li");
@@ -427,6 +440,7 @@
         const item = document.createElement("li");
         const button = document.createElement("button");
         button.type = "button";
+        button.dataset.runId = run.runId;
         button.appendChild(document.createTextNode(`${run.traceId.slice(0, 8)} `));
         button.appendChild(badge(run.status));
         button.appendChild(document.createTextNode(` ${run.backend}`));
@@ -437,6 +451,7 @@
         });
         item.appendChild(button);
         runList.appendChild(item);
+        if (run.runId === focusedRun) button.focus();
       }
       const run = runs.get(selected);
       clear(tree);
@@ -449,7 +464,9 @@
         return;
       }
       showBounds(run.bounds);
-      for (const row of ordered(run.spans || [])) {
+      const rows = ordered(run.spans || []);
+      if (!rows.length) tree.appendChild(emptyRow("No spans in memory for this trace yet"));
+      for (const row of rows) {
         const tr = document.createElement("tr");
         const name = cell(row.span.name);
         name.style.paddingLeft = `${0.4 + row.depth * 1.1}rem`;
@@ -556,7 +573,8 @@
         return;
       }
       const when = new Date(item.boundaryMs).toISOString();
-      bounds.textContent = `Memory window boundary ${when}. ${item.spilled} spans spilled.`;
+      bounds.textContent = "";
+      for (const node of notice("bounds", `boundary ${when}. ${item.spilled} spans spilled.`)) bounds.appendChild(node);
     }
 
     function safeLoopback(value) {
@@ -616,7 +634,10 @@
         body: JSON.stringify({ prompt, backend: choice.value }),
       });
       const body = await response.json();
-      if (!response.ok) formError.textContent = body.error || "run rejected";
+      if (!response.ok) {
+        formError.appendChild(badge("error"));
+        formError.appendChild(document.createTextNode(` ${body.error || "run rejected"}`));
+      }
     });
   </script>
 </body>
