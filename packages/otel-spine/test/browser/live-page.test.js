@@ -123,17 +123,16 @@ async function launchBrowser(profile) {
     killOnExit();
     process.kill(process.pid, signal);
   };
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
   process.once("exit", killOnExit);
-  process.once("SIGINT", killOnSignal);
-  process.once("SIGTERM", killOnSignal);
+  for (const signal of signals) process.once(signal, killOnSignal);
   async function stop() {
-    process.off("exit", killOnExit);
-    process.off("SIGINT", killOnSignal);
-    process.off("SIGTERM", killOnSignal);
     signalGroup(child.pid, "SIGTERM");
     await Promise.race([exited, delay(5000)]);
     signalGroup(child.pid, "SIGKILL");
     await exited;
+    process.off("exit", killOnExit);
+    for (const signal of signals) process.off(signal, killOnSignal);
   }
   try {
     return await connect(profile, stop);
