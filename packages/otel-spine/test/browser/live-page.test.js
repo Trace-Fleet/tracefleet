@@ -118,7 +118,18 @@ async function launchBrowser(profile) {
   if (process.env.CI) args.unshift("--no-sandbox");
   const child = spawn(browser, args, { stdio: "ignore", detached: true });
   const exited = new Promise((resolve) => child.once("exit", resolve));
+  const killOnExit = () => signalGroup(child.pid, "SIGKILL");
+  const killOnSignal = (signal) => {
+    killOnExit();
+    process.kill(process.pid, signal);
+  };
+  process.once("exit", killOnExit);
+  process.once("SIGINT", killOnSignal);
+  process.once("SIGTERM", killOnSignal);
   async function stop() {
+    process.off("exit", killOnExit);
+    process.off("SIGINT", killOnSignal);
+    process.off("SIGTERM", killOnSignal);
     signalGroup(child.pid, "SIGTERM");
     await Promise.race([exited, delay(5000)]);
     signalGroup(child.pid, "SIGKILL");
