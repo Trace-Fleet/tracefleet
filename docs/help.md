@@ -27,6 +27,25 @@ A flag wins over its environment variable. Pass flags directly, for example `pnp
 | `--log-port` | `TRACEFLEET_LOG_PORT` | Grok log receiver port. The default is any free port. |
 | `--fixture-gap-ms` | `TRACEFLEET_FIXTURE_GAP_MS` | Fixed delay between fixture events, up to 600000. The default follows the recording. |
 
+### Display and accessibility settings
+
+Press **Display & Accessibility** in the page header to open the settings panel. Each change applies at once. To close the panel, press Escape, click outside it, or move focus out of it. Escape returns focus to **Display & Accessibility**. **Reset to defaults** restores every setting.
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| **Theme** | Dark or Light | Dark |
+| **Palette** | Theme default, Colorblind-safe, or High contrast | Theme default |
+| **Text size** | Normal (100%), Large (115%), or Extra large (130%). Text and table spacing scale together. | Normal |
+| **Stronger borders** | On or off. Borders on cards, tables, inputs, and badges become thicker and contrast more with the background. | Off |
+| **Enhanced focus rings** | On or off. The keyboard focus ring becomes thicker. High contrast always uses the thicker ring. | Off |
+| **Calm motion (reduce animation)** | On or off. Transitions stop. The page also stops them when your system asks for reduced motion. | Off |
+
+Every status shows a symbol and a label next to its color: ✓ OK, ▲ Running, ✕ Error, ⊘ Cancelled, and ○ Idle. The page shows ○ Idle for an empty list and for a status that it does not recognize. Degradation flags show ⚠ Provider degradation or ◆ Likely local bug. The memory-window notice shows ◷ Memory window, and a rejected run shows ✕ Error.
+
+Text and status labels meet WCAG AA contrast (4.5:1) in all six combinations of theme and palette. Input, select, and button borders, the focus ring, and the primary button meet 3:1. Colorblind-safe uses blue for OK, amber for Running, and purple for Cancelled. Error is vermilion on Dark and dark red on Light. The tests keep these colors apart under simulated protanopia, deuteranopia, and tritanopia, so no status depends on red against green.
+
+The browser stores the settings in `localStorage` under the key `tracefleet.accessibility.v1`.
+
 ### Grafana, Tempo, and systemd
 
 | Command | What it does |
@@ -76,6 +95,10 @@ The server runs one prompt at a time and answers `409` to a second one. Wait for
 ### The backend is not the one you expected
 
 Open `http://127.0.0.1:8790/health`. `backend` is the backend chosen at startup, and `grokOnPath` says whether the server found `grok`. `tracefleet-live.service` searches only `~/.local/bin`, `/usr/local/bin`, and `/usr/bin`. Then check the [selection order](#which-choice-wins).
+
+### Display settings reset when you reload the page
+
+The browser blocks `localStorage`, for example in some private windows. The page then uses the default settings on each load. Settings also belong to one origin, so a page on another port starts from the defaults.
 
 ### `grafana not found` or `tempo not found`
 

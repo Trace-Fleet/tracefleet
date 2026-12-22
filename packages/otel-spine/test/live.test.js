@@ -10,6 +10,7 @@ import { DEFAULT_LOG_PORT, grafanaTraceUrl, settleSpanStatus, startLive } from "
 
 const otherCollectorPort = Number("43" + "18");
 import { defaultFixtureDir, loadFixture } from "../src/replay.js";
+import { defaultStyle } from "../demo/accessibility.mjs";
 
 const packageDir = dirname(fileURLToPath(new URL(".", import.meta.url)));
 const liveScript = join(packageDir, "demo", "live.mjs");
@@ -199,6 +200,48 @@ test("a malformed run body returns a fixed message", async () => {
     assert.equal(posted.status, 400);
     assert.equal(body.error, "bad request");
     assert.equal(Object.hasOwn(body, "stack"), false);
+  } finally {
+    if (live) await live.shutdown();
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+});
+
+test("the page loads the accessibility module from its own origin", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "tracefleet-live-a11y-"));
+  let live;
+  try {
+    live = await startLive({
+      port: 0,
+      stateDir,
+      backend: "fixture",
+      otlpEndpoint: null,
+    });
+    const page = await fetch(live.url);
+    const html = await page.text();
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(page.headers.get("cache-control"), "no-cache");
+    assert.match(html, /<script type="module">/);
+    assert.match(html, /<script type="module" async blocking="render">/);
+    assert.ok(html.includes(`<style id="a11y-defaults">${defaultStyle()}</style>`), "page lacks the default palette style");
+    assert.ok(html.indexOf('id="a11y-defaults"') < html.indexOf("<body>"), "default palette style is not in the head");
+    assert.match(html, /from "\/accessibility\.mjs"/);
+    assert.match(html, /id="a11y-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="a11y-panel"/);
+    assert.match(html, /<section id="a11y-panel" hidden aria-labelledby="a11y-title">/);
+    assert.match(html, />Display &amp; Accessibility</);
+    for (const sink of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"]) {
+      assert.equal(html.includes(sink), false, `page uses ${sink}`);
+    }
+    assert.equal(/https?:\/\/(?!127\.0\.0\.1:3001\/)/.test(html), false, "page references an external URL");
+
+    const module = await fetch(`${live.url}accessibility.mjs`);
+    const body = await module.text();
+    assert.equal(module.status, 200);
+    assert.equal(module.headers.get("content-type"), "text/javascript; charset=utf-8");
+    assert.equal(module.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(module.headers.get("cache-control"), "no-cache");
+    assert.equal(Number(module.headers.get("content-length")), Buffer.byteLength(body));
+    assert.equal(body, readFileSync(join(packageDir, "demo", "accessibility.mjs"), "utf8"));
   } finally {
     if (live) await live.shutdown();
     rmSync(stateDir, { recursive: true, force: true });

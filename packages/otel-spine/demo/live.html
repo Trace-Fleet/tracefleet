@@ -4,67 +4,106 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>tracefleet live</title>
+  <link rel="modulepreload" href="/accessibility.mjs">
+  <style id="a11y-defaults"></style>
+  <script type="module" async blocking="render">
+    import { applySettings, browserStorage, loadSettings } from "/accessibility.mjs";
+    applySettings(document.documentElement, loadSettings(browserStorage(window)));
+  </script>
   <style>
-    :root {
-      color-scheme: dark;
-      --bg: #121510;
-      --panel: #1c2118;
-      --line: #31382c;
-      --text: #e7ecdf;
-      --muted: #9aa392;
-      --ok: #b6d98a;
-      --run: #e6c15a;
-      --err: #e39484;
-      --accent: #d6f25c;
-    }
+    html { font-size: calc(15px * var(--scale, 1)); }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font: 15px/1.45 ui-sans-serif, system-ui, sans-serif;
+      background: var(--bg, Canvas);
+      color: var(--text, CanvasText);
+      font: 1rem/1.45 ui-sans-serif, system-ui, sans-serif;
     }
-    header, main { width: min(1100px, calc(100% - 32px)); margin: 0 auto; }
-    header { display: flex; justify-content: space-between; align-items: baseline; padding: 22px 0 8px; }
-    h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.02em; }
+    header, main { width: min(1100px, calc(100% - 2rem)); margin: 0 auto; }
+    header {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.55rem 1rem;
+      padding: 1.45rem 0 0.55rem;
+    }
+    h1 { font-size: 1.45rem; font-weight: 650; margin: 0; letter-spacing: -0.02em; }
+    .header-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.55rem 1rem; }
     #backend { color: var(--accent); font-weight: 650; }
-    #note { color: var(--muted); margin: 0 0 16px; }
-    #degrade { display: grid; gap: 8px; margin: 0 0 12px; }
+    #note { color: var(--muted); margin: 0 0 1rem; }
+    #degrade { display: grid; gap: 0.55rem; margin: 0 0 0.8rem; }
     #degrade:empty { display: none; }
-    #bounds { color: var(--run); margin: 0 0 12px; }
+    #bounds { color: var(--run); margin: 0 0 0.8rem; }
     #bounds:empty { display: none; }
-    .flag { margin: 0; padding: 10px 12px; border-radius: 10px; }
-    .flag.provider { background: #3a2a14; color: var(--run); }
-    .flag.local { background: #2a2420; color: var(--text); }
-    .flag a { margin-left: 8px; }
-    form, article, aside { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
-    form { padding: 14px; display: grid; gap: 10px; }
+    #form-error { color: var(--err); }
+    #form-error:empty { display: none; }
+    .flag {
+      margin: 0;
+      padding: 0.65rem 0.8rem;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      overflow-wrap: anywhere;
+    }
+    .flag a { color: inherit; text-decoration: underline; margin-left: 0.55rem; }
+    form, article, aside, #a11y-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+    form { padding: 0.95rem; display: grid; gap: 0.65rem; }
     textarea {
       width: 100%;
-      min-height: 76px;
+      min-height: 5rem;
       resize: vertical;
       border-radius: 8px;
-      border: 1px solid var(--line);
-      background: #10140e;
+      border: 1px solid var(--control);
+      background: var(--field);
       color: var(--text);
-      padding: 10px;
-      font: 14px/1.4 ui-monospace, monospace;
+      padding: 0.65rem;
+      font: 0.93rem/1.4 ui-monospace, monospace;
     }
-    .row { display: flex; gap: 10px; align-items: center; }
+    .row { display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: center; }
     select, button {
       border-radius: 8px;
-      border: 1px solid var(--line);
-      background: #10140e;
+      border: 1px solid var(--control);
+      background: var(--field);
       color: var(--text);
-      padding: 8px 12px;
+      padding: 0.55rem 0.8rem;
       font: inherit;
     }
-    button { background: var(--accent); color: #1a2108; font-weight: 700; cursor: pointer; }
+    button {
+      cursor: pointer;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+    button:hover:not(:disabled) { border-color: var(--muted); }
+    button[type="submit"], #a11y-reset {
+      background: var(--button-bg);
+      border-color: var(--button-bg);
+      color: var(--button-text);
+      font-weight: 700;
+    }
+    button[type="submit"]:hover:not(:disabled), #a11y-reset:hover { border-color: var(--text); }
     button:disabled { opacity: 0.45; cursor: default; }
-    .layout { display: grid; grid-template-columns: 240px 1fr; gap: 12px; margin: 12px 0 28px; }
-    aside, article { padding: 12px; min-height: 280px; }
-    h2 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
-    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+    #a11y-toggle { background: transparent; padding: 0.35rem 0.7rem; }
+    #a11y-toggle[aria-expanded="true"] { border-color: var(--accent); }
+    #a11y-panel {
+      position: absolute;
+      top: 100%;
+      right: 0;
+      z-index: 10;
+      width: min(22rem, 100%);
+      padding: 0.95rem;
+      display: grid;
+      gap: 0.65rem;
+      box-shadow: 0 0.6rem 1.6rem rgb(0 0 0 / 0.35);
+    }
+    #a11y-panel[hidden] { display: none; }
+    #a11y-panel h2 { margin: 0; }
+    .field { display: grid; gap: 0.25rem; }
+    .check { display: flex; gap: 0.55rem; align-items: center; }
+    .check input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--accent); }
+    .layout { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 0.8rem; margin: 0.8rem 0 1.85rem; }
+    aside, article { padding: 0.8rem; min-height: 18.5rem; min-width: 0; }
+    h2 { margin: 0 0 0.55rem; font-size: 0.87rem; color: var(--muted); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; }
     li button {
       width: 100%;
       text-align: left;
@@ -72,37 +111,115 @@
       color: var(--text);
       font-weight: 500;
       font-family: ui-monospace, monospace;
-      font-size: 12px;
+      font-size: 0.8rem;
+      overflow-wrap: anywhere;
     }
     li button[aria-current="true"] { border-color: var(--accent); }
-    table { width: 100%; border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 12px; }
-    th { text-align: left; color: var(--muted); font-weight: 600; padding: 4px 6px; }
-    td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: top; }
-    .status { font-weight: 700; }
-    .running { color: var(--run); }
-    .ok { color: var(--ok); }
-    .error, .cancelled { color: var(--err); }
-    #prompt, #trace, #output { margin: 10px 0 0; }
-    #prompt, #trace { color: var(--muted); }
+    li.empty { color: var(--muted); font-size: 0.87rem; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3em;
+      padding: 0 0.45em;
+      border: 1px solid currentColor;
+      border-radius: 999px;
+      vertical-align: baseline;
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 0.8rem; }
+    th { text-align: left; color: var(--muted); font-weight: 600; padding: 0.25rem 0.4rem; }
+    td { padding: 0.35rem 0.4rem; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+    td.empty { color: var(--muted); }
+    #prompt, #trace, #output { margin: 0.65rem 0 0; }
+    #prompt, #trace { color: var(--muted); overflow-wrap: anywhere; }
     #output {
       white-space: pre-wrap;
-      background: #10140e;
+      overflow-wrap: anywhere;
+      background: var(--field);
       border-radius: 8px;
-      padding: 10px;
-      min-height: 72px;
+      padding: 0.65rem;
+      min-height: 4.8rem;
       font-family: ui-monospace, monospace;
-      font-size: 12px;
+      font-size: 0.8rem;
     }
     a { color: var(--accent); }
+    :is(button, a, input, select, textarea, summary):focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+    :is([data-focus="enhanced"], [data-palette="high-contrast"]) :is(button, a, input, select, textarea, summary):focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 2px;
+      box-shadow: 0 0 0 2px var(--bg), 0 0 0 7px var(--focus);
+    }
+    [data-borders="strong"] :is(form, article, aside, #a11y-panel, textarea, select, button) {
+      border-width: 2px;
+      border-color: var(--muted);
+    }
+    [data-borders="strong"] :is(button[type="submit"], #a11y-reset, #a11y-toggle[aria-expanded="true"], li button[aria-current="true"]) {
+      border-color: var(--text);
+    }
+    [data-borders="strong"] th { border-bottom: 2px solid var(--muted); }
+    [data-borders="strong"] td { border-top: 2px solid var(--muted); }
+    [data-borders="strong"] .badge { border-width: 2px; }
+    [data-borders="strong"] .flag { border: 2px solid currentColor; }
+    [data-motion="calm"] *, [data-motion="calm"] *::before, [data-motion="calm"] *::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
     @media (max-width: 800px) {
-      .layout { grid-template-columns: 1fr; }
+      .layout { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
 <body>
   <header>
     <h1>tracefleet live</h1>
-    <div>backend <span id="backend">…</span></div>
+    <div class="header-tools">
+      <div>backend <span id="backend">…</span></div>
+      <button type="button" id="a11y-toggle" aria-expanded="false" aria-controls="a11y-panel">Display &amp; Accessibility</button>
+    </div>
+    <section id="a11y-panel" hidden aria-labelledby="a11y-title">
+      <h2 id="a11y-title">Display &amp; Accessibility</h2>
+      <div class="field">
+        <label for="a11y-theme">Theme</label>
+        <select id="a11y-theme">
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="a11y-palette">Palette</label>
+        <select id="a11y-palette">
+          <option value="default">Theme default</option>
+          <option value="colorblind">Colorblind-safe</option>
+          <option value="high-contrast">High contrast</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="a11y-text">Text size</label>
+        <select id="a11y-text">
+          <option value="normal">Normal (100%)</option>
+          <option value="large">Large (115%)</option>
+          <option value="xlarge">Extra large (130%)</option>
+        </select>
+      </div>
+      <label class="check"><input type="checkbox" id="a11y-borders"> Stronger borders</label>
+      <label class="check"><input type="checkbox" id="a11y-focus"> Enhanced focus rings</label>
+      <label class="check"><input type="checkbox" id="a11y-motion"> Calm motion (reduce animation)</label>
+      <div><button type="button" id="a11y-reset">Reset to defaults</button></div>
+    </section>
   </header>
   <main>
     <p id="note"></p>
@@ -128,12 +245,14 @@
       </aside>
       <article>
         <h2>Span tree</h2>
-        <table>
-          <thead>
-            <tr><th>Name</th><th>Parent</th><th>Duration</th><th>Status</th><th>Attributes</th></tr>
-          </thead>
-          <tbody id="tree"></tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Parent</th><th>Duration</th><th>Status</th><th>Attributes</th></tr>
+            </thead>
+            <tbody id="tree"></tbody>
+          </table>
+        </div>
         <p id="prompt"></p>
         <p id="trace"></p>
         <h2>Worker output</h2>
@@ -141,7 +260,81 @@
       </article>
     </div>
   </main>
-  <script>
+  <script type="module">
+    import {
+      DEFAULTS,
+      FLAGS,
+      STATUS,
+      NOTICES,
+      applySettings,
+      browserStorage,
+      loadSettings,
+      normalizeSettings,
+      saveSettings,
+      statusKey,
+      tokenProperty,
+    } from "/accessibility.mjs";
+
+    const root = document.documentElement;
+    const a11yToggle = document.querySelector("#a11y-toggle");
+    const a11yPanel = document.querySelector("#a11y-panel");
+    const a11yReset = document.querySelector("#a11y-reset");
+    const selectControls = {
+      theme: document.querySelector("#a11y-theme"),
+      palette: document.querySelector("#a11y-palette"),
+      textScale: document.querySelector("#a11y-text"),
+    };
+    const checkControls = {
+      strongBorders: document.querySelector("#a11y-borders"),
+      enhancedFocus: document.querySelector("#a11y-focus"),
+      calmMotion: document.querySelector("#a11y-motion"),
+    };
+
+    const store = browserStorage(window);
+
+    function syncControls(settings) {
+      for (const [key, control] of Object.entries(selectControls)) control.value = settings[key];
+      for (const [key, control] of Object.entries(checkControls)) control.checked = settings[key];
+    }
+
+    function readControls() {
+      const settings = {};
+      for (const [key, control] of Object.entries(selectControls)) settings[key] = control.value;
+      for (const [key, control] of Object.entries(checkControls)) settings[key] = control.checked;
+      return settings;
+    }
+
+    function commit(raw) {
+      const settings = applySettings(root, normalizeSettings(raw));
+      saveSettings(store, settings);
+      syncControls(settings);
+    }
+
+    function setPanelOpen(open) {
+      a11yPanel.hidden = !open;
+      a11yToggle.setAttribute("aria-expanded", String(open));
+    }
+
+    syncControls(applySettings(root, loadSettings(store)));
+
+    for (const control of [...Object.values(selectControls), ...Object.values(checkControls)]) {
+      control.addEventListener("change", () => commit(readControls()));
+    }
+    a11yReset.addEventListener("click", () => commit({ ...DEFAULTS }));
+    a11yToggle.addEventListener("click", () => setPanelOpen(a11yPanel.hidden));
+    const a11yScope = document.querySelector("header");
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || a11yPanel.hidden) return;
+      setPanelOpen(false);
+      a11yToggle.focus();
+    });
+    a11yScope.addEventListener("focusout", (event) => {
+      if (event.relatedTarget && !a11yScope.contains(event.relatedTarget)) setPanelOpen(false);
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!a11yScope.contains(event.target)) setPanelOpen(false);
+    });
+
     const runs = new Map();
     let selected = null;
     const backend = document.querySelector("#backend");
@@ -166,10 +359,23 @@
       return node;
     }
 
-    function statusClass(status) {
-      if (status === "ok") return "ok";
-      if (status === "running") return "running";
-      return "error";
+    function cue(glyph, label) {
+      const node = document.createElement("span");
+      const mark = document.createElement("span");
+      mark.setAttribute("aria-hidden", "true");
+      mark.textContent = glyph;
+      node.appendChild(mark);
+      node.appendChild(document.createTextNode(` ${label}`));
+      return node;
+    }
+
+    function badge(raw) {
+      const key = statusKey(raw);
+      const entry = STATUS[key];
+      const node = cue(entry.glyph, entry.label);
+      node.className = `badge status-${key}`;
+      node.style.color = `var(${tokenProperty(entry.token)})`;
+      return node;
     }
 
     function ordered(spans) {
@@ -198,15 +404,45 @@
       return Object.entries(span.attributes || []).map(([key, value]) => `${key}=${value}`).join(" ");
     }
 
+    function notice(name, text) {
+      const entry = NOTICES[name];
+      const node = cue(entry.glyph, entry.label);
+      node.className = "badge";
+      node.style.color = `var(${tokenProperty(entry.token)})`;
+      return [node, document.createTextNode(` ${text}`)];
+    }
+
+    function emptyRow(text) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.className = "empty";
+      td.appendChild(badge("idle"));
+      td.appendChild(document.createTextNode(` ${text}`));
+      tr.appendChild(td);
+      return tr;
+    }
+
     function render() {
       const busy = [...runs.values()].some((run) => run.status === "running");
       runButton.disabled = busy;
+      const focusedRun = runList.contains(document.activeElement) ? document.activeElement.dataset.runId : null;
       clear(runList);
+      if (!runs.size) {
+        const item = document.createElement("li");
+        item.className = "empty";
+        item.appendChild(badge("idle"));
+        item.appendChild(document.createTextNode(" No traces yet"));
+        runList.appendChild(item);
+      }
       for (const run of runs.values()) {
         const item = document.createElement("li");
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = `${run.traceId.slice(0, 8)} ${run.status} ${run.backend}`;
+        button.dataset.runId = run.runId;
+        button.appendChild(document.createTextNode(`${run.traceId.slice(0, 8)} `));
+        button.appendChild(badge(run.status));
+        button.appendChild(document.createTextNode(` ${run.backend}`));
         if (run.runId === selected) button.setAttribute("aria-current", "true");
         button.addEventListener("click", () => {
           selected = run.runId;
@@ -214,10 +450,12 @@
         });
         item.appendChild(button);
         runList.appendChild(item);
+        if (run.runId === focusedRun) button.focus({ preventScroll: true });
       }
       const run = runs.get(selected);
       clear(tree);
       if (!run) {
+        tree.appendChild(emptyRow("Select a trace to see its spans"));
         promptLine.textContent = "";
         traceLine.textContent = "";
         output.textContent = "";
@@ -225,15 +463,19 @@
         return;
       }
       showBounds(run.bounds);
-      for (const row of ordered(run.spans || [])) {
+      const rows = ordered(run.spans || []);
+      if (!rows.length) tree.appendChild(emptyRow("No spans in memory for this trace yet"));
+      for (const row of rows) {
         const tr = document.createElement("tr");
         const name = cell(row.span.name);
-        name.style.paddingLeft = `${6 + row.depth * 16}px`;
+        name.style.paddingLeft = `${0.4 + row.depth * 1.1}rem`;
         tr.appendChild(name);
         tr.appendChild(cell(row.span.parentName || "—"));
         tr.appendChild(cell(row.span.durationMs == null ? "—" : `${row.span.durationMs}ms`));
-        const status = cell(row.span.statusMessage ? `${row.span.status} ${row.span.statusMessage}` : row.span.status);
-        status.className = `status ${statusClass(row.span.status)}`;
+        const status = document.createElement("td");
+        status.className = "status";
+        status.appendChild(badge(row.span.status));
+        if (row.span.statusMessage) status.appendChild(document.createTextNode(` ${row.span.statusMessage}`));
         tr.appendChild(status);
         tr.appendChild(cell(attrs(row.span)));
         tree.appendChild(tr);
@@ -330,7 +572,8 @@
         return;
       }
       const when = new Date(item.boundaryMs).toISOString();
-      bounds.textContent = `Memory window boundary ${when}. ${item.spilled} spans spilled.`;
+      bounds.textContent = "";
+      for (const node of notice("bounds", `boundary ${when}. ${item.spilled} spans spilled.`)) bounds.appendChild(node);
     }
 
     function safeLoopback(value) {
@@ -344,10 +587,15 @@
     function renderFlags() {
       clear(degradeBox);
       for (const item of flags.values()) {
+        const kind = item.classification === "provider" ? "provider" : "local";
+        const flag = FLAGS[kind];
         const row = document.createElement("p");
-        row.className = item.classification === "provider" ? "flag provider" : "flag local";
+        row.className = `flag ${kind}`;
+        row.style.backgroundColor = `var(${tokenProperty(flag.bg)})`;
+        row.style.color = `var(${tokenProperty(flag.fg)})`;
         const label = document.createElement("strong");
-        label.textContent = item.classification === "provider" ? "Provider degradation" : "Likely local bug";
+        label.className = "badge";
+        label.appendChild(cue(flag.glyph, flag.label));
         row.appendChild(label);
         row.appendChild(document.createTextNode(` ${item.reason}`));
         if (safeLoopback(item.link)) {
@@ -366,6 +614,8 @@
       }
     }
 
+    render();
+
     const source = new EventSource("/events");
     source.onmessage = (event) => onMessage(event.data);
 
@@ -383,7 +633,11 @@
         body: JSON.stringify({ prompt, backend: choice.value }),
       });
       const body = await response.json();
-      if (!response.ok) formError.textContent = body.error || "run rejected";
+      if (!response.ok) {
+        clear(formError);
+        formError.appendChild(badge("error"));
+        formError.appendChild(document.createTextNode(` ${body.error || "run rejected"}`));
+      }
     });
   </script>
 </body>
