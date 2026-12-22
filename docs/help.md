@@ -29,20 +29,20 @@ A flag wins over its environment variable. Pass flags directly, for example `pnp
 
 ### Display and accessibility settings
 
-Press **Display & Accessibility** in the page header to open the settings panel. Each change applies at once. Press Escape to close the panel. **Reset to defaults** restores every setting.
+Press **Display & Accessibility** in the page header to open the settings panel. Each change applies at once. To close the panel, press Escape, click outside it, or move focus out of it. Escape returns focus to **Display & Accessibility**. **Reset to defaults** restores every setting.
 
 | Setting | Values | Default |
 | --- | --- | --- |
 | **Theme** | Dark or Light | Dark |
 | **Palette** | Theme default, Colorblind-safe, or High contrast | Theme default |
 | **Text size** | Normal (100%), Large (115%), or Extra large (130%). Text and table spacing scale together. | Normal |
-| **Stronger borders** | On or off. Borders on cards, tables, inputs, and badges become thicker and darker. | Off |
+| **Stronger borders** | On or off. Borders on cards, tables, inputs, and badges become thicker and contrast more with the background. | Off |
 | **Enhanced focus rings** | On or off. The keyboard focus ring becomes thicker. High contrast always uses the thicker ring. | Off |
 | **Calm motion (reduce animation)** | On or off. Transitions stop. The page also stops them when your system asks for reduced motion. | Off |
 
-Every status shows a symbol and a label next to its color: ✓ OK, ▲ Running, ✕ Error, ⊘ Cancelled, and ○ Idle. The page shows ○ Idle for an empty list and for a status that it does not recognize. Degradation flags show ⚠ Provider degradation or ◆ Likely local bug.
+Every status shows a symbol and a label next to its color: ✓ OK, ▲ Running, ✕ Error, ⊘ Cancelled, and ○ Idle. The page shows ○ Idle for an empty list and for a status that it does not recognize. Degradation flags show ⚠ Provider degradation or ◆ Likely local bug. The memory-window notice shows ◷ Memory window, and a rejected run shows ✕ Error.
 
-Text and status labels meet WCAG AA contrast (4.5:1) in all six combinations of theme and palette. Colorblind-safe uses blue for OK, amber for Running, vermilion for Error, and magenta for Cancelled, so no status depends on red against green.
+Text and status labels meet WCAG AA contrast (4.5:1) in all six combinations of theme and palette. Input, select, and button borders, the focus ring, and the primary button meet 3:1. Colorblind-safe uses blue for OK, amber for Running, and purple for Cancelled. Error is vermilion on Dark and dark red on Light. The tests keep these colors apart under simulated protanopia, deuteranopia, and tritanopia, so no status depends on red against green.
 
 The browser stores the settings in `localStorage` under the key `tracefleet.accessibility.v1`.
 

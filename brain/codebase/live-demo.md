@@ -16,6 +16,7 @@
 - A finding adds span event `tracefleet.provider.degraded` and a loopback Grafana link (`var-traceId`, `from`, `to`, pad `TRACEFLEET_DEGRADE_LINK_PAD_MS` 5000). The dashboard has no span-id variable. `incidents/<id>.json` mode 0600 in the run state dir is the portable copy. The page downloads it only by run id and incident id.
 - Display settings live in `demo/accessibility.mjs`, the only place that holds palette hex values. The page imports it from `GET /accessibility.mjs`, and `test/accessibility.test.js` imports the same file. `applySettings` writes the palette as CSS variables and `data-*` attributes on `<html>`. The browser stores settings in `localStorage` key `tracefleet.accessibility.v1`.
 - A palette change must keep every `CONTRAST_PAIRS` entry at or above its minimum, and colorblind status colors at least deltaE 12 apart under simulated protanopia, deuteranopia, and tritanopia. A first draft of the colorblind palette passed contrast but showed running and error as almost the same color under protanopia (deltaE 1.7). Check separation, not only contrast.
+- The server fills `<style id="a11y-defaults">` in `live.html` with `defaultStyle()`, so the page has the default palette before any script runs. A head module with `async blocking="render"` applies saved settings before first paint in Chromium. `test/live-page.test.js` drives headless Chrome over DevTools to check rendered cues, panel keys, focus, and paint order. It skips when no Chrome or Chromium is on `PATH`.
 
 ## Links
 - [[index]]
