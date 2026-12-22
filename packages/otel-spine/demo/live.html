@@ -180,7 +180,6 @@
     }
     @media (max-width: 800px) {
       .layout { grid-template-columns: minmax(0, 1fr); }
-      #a11y-panel { position: static; width: 100%; box-shadow: none; }
     }
   </style>
 </head>
@@ -451,7 +450,7 @@
         });
         item.appendChild(button);
         runList.appendChild(item);
-        if (run.runId === focusedRun) button.focus();
+        if (run.runId === focusedRun) button.focus({ preventScroll: true });
       }
       const run = runs.get(selected);
       clear(tree);
@@ -635,6 +634,7 @@
       });
       const body = await response.json();
       if (!response.ok) {
+        clear(formError);
         formError.appendChild(badge("error"));
         formError.appendChild(document.createTextNode(` ${body.error || "run rejected"}`));
       }

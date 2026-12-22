@@ -46,7 +46,7 @@ async function until(read, label, timeoutMs = 8000) {
 
 function startPageServer() {
   const clients = new Set();
-  const state = { moduleDelayMs: 0 };
+  const state = { moduleDelayMs: 0, posts: 0 };
   const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && req.url === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -67,6 +67,7 @@ function startPageServer() {
       return;
     }
     if (req.method === "POST" && req.url === "/runs") {
+      state.posts += 1;
       req.resume();
       res.writeHead(409, { "content-type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ error: "a run is already in progress" }));
@@ -116,6 +117,22 @@ async function launchBrowser(profile) {
   ];
   if (process.env.CI) args.unshift("--no-sandbox");
   const child = spawn(browser, args, { stdio: "ignore", detached: true });
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  async function stop() {
+    signalGroup(child.pid, "SIGTERM");
+    await Promise.race([exited, delay(5000)]);
+    signalGroup(child.pid, "SIGKILL");
+    await exited;
+  }
+  try {
+    return await connect(profile, stop);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+async function connect(profile, stop) {
   const portFile = join(profile, "DevToolsActivePort");
   const port = await until(() => {
     try {
@@ -165,11 +182,7 @@ async function launchBrowser(profile) {
     once,
     async close() {
       socket.close();
-      const exited = new Promise((resolve) => (child.exitCode != null || child.signalCode ? resolve() : child.once("exit", resolve)));
-      signalGroup(child.pid, "SIGTERM");
-      await Promise.race([exited, delay(5000)]);
-      signalGroup(child.pid, "SIGKILL");
-      await exited;
+      await stop();
     },
   };
 }
@@ -226,12 +239,15 @@ function span(spanId, name, status, extra = {}) {
 
 test("the live page renders accessible cues and settings in a real browser", { skip: browser ? false : "no Chrome or Chromium on PATH", timeout: 60000 }, async (t) => {
   const profile = mkdtempSync(join(tmpdir(), "tracefleet-chrome-"));
-  const server = await startPageServer();
-  const cdp = await launchBrowser(profile);
-  const { evaluate, call, key, click, load } = pageTools(cdp);
-  const text = (selector) => call((target) => document.querySelector(target).textContent.replace(/\s+/g, " ").trim(), selector);
-  const runButton = (runId) => `#runs button[data-run-id="${runId}"]`;
+  let server;
+  let cdp;
   try {
+    server = await startPageServer();
+    cdp = await launchBrowser(profile);
+    const { evaluate, call, key, click, load } = pageTools(cdp);
+    const text = (selector) => call((target) => document.querySelector(target).textContent.replace(/\s+/g, " ").trim(), selector);
+    const runButton = (runId) => `#runs button[data-run-id="${runId}"]`;
+    const viewport = (width, height) => cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
     await load(server.url);
     await until(() => server.clients.size === 1, "the event stream");
     server.push({ type: "hello", backend: "fixture", grokOnPath: false });
@@ -277,6 +293,19 @@ test("the live page renders accessible cues and settings in a real browser", { s
       assert.equal(await evaluate(`document.activeElement.dataset.runId`), RUN_A);
     });
 
+    await t.test("restoring trace focus does not scroll the page", async () => {
+      await viewport(1200, 320);
+      await call((target) => document.querySelector(target).focus(), runButton(RUN_A));
+      const scrolled = await evaluate(`(() => { window.scrollTo(0, document.documentElement.scrollHeight); return window.scrollY; })()`);
+      assert.ok(scrolled > 0, "the page did not scroll");
+      server.push({ type: "span", runId: RUN_A, span: span("s6", "later", "ok") });
+      await until(() => evaluate(`document.querySelectorAll("#tree td.status").length === 6`), "the later span");
+      assert.equal(await evaluate(`window.scrollY`), scrolled);
+      assert.equal(await evaluate(`document.activeElement.dataset.runId`), RUN_A);
+      await evaluate(`window.scrollTo(0, 0)`);
+      await cdp.send("Emulation.clearDeviceMetricsOverride");
+    });
+
     await t.test("notices, flags, and form errors pair a glyph with a label", async () => {
       server.push({ type: "bounds", runId: RUN_A, boundaryMs: 0, spilled: 3 });
       await until(() => evaluate(`document.querySelector("#bounds").textContent.includes("spilled")`), "the bounds notice");
@@ -291,8 +320,11 @@ test("the live page renders accessible cues and settings in a real browser", { s
       await until(() => evaluate(`document.querySelectorAll("#degrade .flag").length === 2`), "two flags");
       assert.equal(await text("#degrade .flag.provider"), "⚠ Provider degradation chat timed out twice");
       assert.equal(await text("#degrade .flag.local"), "◆ Likely local bug one tool failed");
-      await evaluate(`document.querySelector("#form").requestSubmit()`);
+      await evaluate(`(() => { const form = document.querySelector("#form"); form.requestSubmit(); form.requestSubmit(); })()`);
+      await until(() => server.state.posts === 2, "two submissions");
       await until(() => evaluate(`document.querySelector("#form-error").textContent.length > 0`), "the form error");
+      await delay(300);
+      assert.equal(await evaluate(`document.querySelectorAll("#form-error .badge").length`), 1);
       assert.equal(await text("#form-error"), "✕ Error a run is already in progress");
     });
 
@@ -318,6 +350,16 @@ test("the live page renders accessible cues and settings in a real browser", { s
       await until(open, "a click to open the panel");
       await click("#note");
       await until(closed, "an outside click to close the panel");
+      await viewport(420, 900);
+      const formTop = () => evaluate(`document.querySelector("#form").getBoundingClientRect().top`);
+      const before = await formTop();
+      await click("#a11y-toggle");
+      await until(open, "the panel on a narrow screen");
+      assert.equal(await formTop(), before, "opening the panel moved the page");
+      await click("#note");
+      await until(closed, "an outside click on a narrow screen");
+      assert.equal(await formTop(), before, "closing the panel moved the page");
+      await cdp.send("Emulation.clearDeviceMetricsOverride");
     });
 
     await t.test("settings persist, apply before first paint, and reset", async () => {
@@ -344,8 +386,8 @@ test("the live page renders accessible cues and settings in a real browser", { s
       assert.equal(await evaluate(`getComputedStyle(document.body).backgroundColor`), hexToRgb(PALETTES.dark.default.bg));
     });
   } finally {
-    await cdp.close();
-    await server.close();
+    await cdp?.close();
+    await server?.close();
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
