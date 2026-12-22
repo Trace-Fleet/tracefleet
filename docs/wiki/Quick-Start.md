@@ -58,6 +58,8 @@ The last line is `jsonl=<path>`. That file holds the five spans, one JSON object
 
 Without `TRACEFLEET_LIVE_BACKEND`, `pnpm live` selects `grok` when the `grok` executable is on `PATH`. A `grok` run starts that CLI with your prompt. A fresh [preferred provider](https://github.com/Trace-Fleet/tracefleet/wiki/Help#preferred-provider-handoff) can change the selection.
 
+To change the theme, the colors, the text size, the borders, the focus ring, or the motion, press **Display & Accessibility** in the page header. [Help](https://github.com/Trace-Fleet/tracefleet/wiki/Help#display-and-accessibility-settings) describes each setting.
+
 ## Optional: view traces in Grafana and Tempo
 
 Install the `grafana` and `tempo` binaries first. On Arch Linux:
